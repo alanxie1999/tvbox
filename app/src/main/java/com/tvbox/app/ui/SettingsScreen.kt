@@ -41,7 +41,7 @@ import com.tvbox.app.domain.TvFontScale
 import com.tvbox.app.domain.TvTheme
 import com.tvbox.app.domain.VideoDecoderMode
 
-private const val OPEN_SOURCE_PROJECT_URL = "https://github.com/ZxxXinI/tvbox"
+private const val OPEN_SOURCE_PROJECT_URL = "https://github.com/alanxie1999/tvbox"
 
 private enum class SettingsEditor {
     Device, Theme, Font, Intro, Outro, PlaybackBuffer, Decoder, Statistics, ClearStatistics, Provider, VideoSources,
