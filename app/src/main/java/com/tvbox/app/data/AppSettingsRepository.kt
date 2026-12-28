@@ -7,7 +7,7 @@ import com.tvbox.app.domain.AppSettings
 import com.tvbox.app.domain.CustomAiConfig
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.CustomVideoApiLine
-import com.tvbox.app.domain.DEFAULT_VIDEO_SOURCE_UPDATE_URL
+import com.tvbox.app.domain.migrateVideoSourceUpdateUrl
 import com.tvbox.app.domain.PlaybackBufferSettings
 import com.tvbox.app.domain.TvSourceSettings
 import com.tvbox.app.domain.TvFontScale
@@ -44,8 +44,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             homeSourcePromptHandled = prefs.getBoolean(KEY_HOME_SOURCE_PROMPT_HANDLED, false),
             customVideoApiLines = readCustomVideoApiLines(),
             useDefaultVideoSources = prefs.getBoolean(KEY_USE_DEFAULT_VIDEO_SOURCES, true),
-            videoSourceUpdateUrl = prefs.getString(KEY_VIDEO_SOURCE_UPDATE_URL, null)
-                ?.takeIf { it.isNotBlank() } ?: DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+            videoSourceUpdateUrl = readVideoSourceUpdateUrl(),
             showDoubanHot = prefs.getBoolean(KEY_SHOW_DOUBAN_HOT, true),
             theme = TvTheme.fromStorageKey(prefs.getString(KEY_THEME, TvTheme.Default.storageKey)),
             fontScale = TvFontScale.fromStorageKey(prefs.getString(KEY_FONT_SCALE, TvFontScale.Normal.storageKey)),
@@ -117,6 +116,15 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .putString(KEY_TV_SOURCES, json.encodeToString(settings.tvSources))
             .apply()
         settings
+    }
+
+    private fun readVideoSourceUpdateUrl(): String {
+        val stored = prefs.getString(KEY_VIDEO_SOURCE_UPDATE_URL, null)
+        val migrated = migrateVideoSourceUpdateUrl(stored)
+        if (migrated != stored) {
+            prefs.edit().putString(KEY_VIDEO_SOURCE_UPDATE_URL, migrated).apply()
+        }
+        return migrated
     }
 
     private fun readCustomVideoApiLines(): List<CustomVideoApiLine> {

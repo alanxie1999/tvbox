@@ -56,9 +56,34 @@ internal data class VideoSourceCatalogResponse(
     val body: String? = null,
 )
 
+/** Outcome of a video source refresh, so the UI can report what actually happened. */
+sealed interface VideoSourceRefreshResult {
+    /** A new list was fetched and cached; [sources] should replace the active list. */
+    data class Updated(val sources: List<ApiLine>, val checkedAtMs: Long) : VideoSourceRefreshResult
+
+    /** The server list is unchanged (304 or identical content); cache check time was refreshed. */
+    data class Unchanged(val checkedAtMs: Long, val sourceCount: Int) : VideoSourceRefreshResult
+
+    /** No network check was made (inside the 24-hour window or the retry delay). */
+    data class Skipped(val checkedAtMs: Long?, val sourceCount: Int?) : VideoSourceRefreshResult
+}
+
+/** Persisted cache status for display: when the list was last checked and how many sources it has. */
+data class VideoSourceCacheStatus(val checkedAtMs: Long, val sourceCount: Int)
+
 interface VideoSourceCatalogRepository {
     suspend fun loadCachedSources(updateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL): List<ApiLine>?
-    suspend fun refreshSources(updateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL): List<ApiLine>?
+    suspend fun loadCachedStatus(updateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL): VideoSourceCacheStatus?
+
+    /**
+     * Refresh the default source list from [updateUrl]. Automatic refreshes are limited to one
+     * successful check per 24 hours; [forceRefresh] (manual update) bypasses that window and the
+     * retry delay but still sends the cached ETag. Failures throw and leave the cache intact.
+     */
+    suspend fun refreshSources(
+        updateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+        forceRefresh: Boolean = false,
+    ): VideoSourceRefreshResult
 }
 
 internal class DefaultVideoSourceCatalogRepository(
@@ -75,19 +100,41 @@ internal class DefaultVideoSourceCatalogRepository(
         readCached()?.takeIf { it.first.url == updateUrl }?.second?.sources
     }
 
-    override suspend fun refreshSources(updateUrl: String): List<ApiLine>? = withContext(Dispatchers.IO) {
+    override suspend fun loadCachedStatus(updateUrl: String): VideoSourceCacheStatus? =
+        withContext(Dispatchers.IO) {
+            readCached()?.takeIf { it.first.url == updateUrl }?.let { (record, catalog) ->
+                VideoSourceCacheStatus(record.checkedAtMs, catalog.sources.size)
+            }
+        }
+
+    override suspend fun refreshSources(
+        updateUrl: String,
+        forceRefresh: Boolean,
+    ): VideoSourceRefreshResult = withContext(Dispatchers.IO) {
         mutex.withLock {
             val cached = readCached()
             val sameUrlCache = cached?.takeIf { it.first.url == updateUrl }
             val now = nowMs()
-            // Checked successfully within the last 24 hours for this URL: keep using the cache.
-            if (sameUrlCache != null && now - sameUrlCache.first.checkedAtMs in 0 until VIDEO_SOURCE_REFRESH_INTERVAL_MS) {
-                return@withLock null
+            if (!forceRefresh) {
+                // Checked successfully within the last 24 hours for this URL: keep using the cache.
+                if (sameUrlCache != null &&
+                    now - sameUrlCache.first.checkedAtMs in 0 until VIDEO_SOURCE_REFRESH_INTERVAL_MS
+                ) {
+                    return@withLock VideoSourceRefreshResult.Skipped(
+                        sameUrlCache.first.checkedAtMs,
+                        sameUrlCache.second.sources.size,
+                    )
+                }
+                // A changed URL bypasses both the 24-hour window and the retry delay.
+                if (lastAttemptUrl == updateUrl &&
+                    lastAttemptMs?.let { now - it in 0 until RETRY_DELAY_MS } == true
+                ) {
+                    return@withLock VideoSourceRefreshResult.Skipped(
+                        sameUrlCache?.first?.checkedAtMs,
+                        sameUrlCache?.second?.sources?.size,
+                    )
+                }
             }
-            // A changed URL bypasses both the 24-hour window and the retry delay.
-            if (lastAttemptUrl == updateUrl &&
-                lastAttemptMs?.let { now - it in 0 until RETRY_DELAY_MS } == true
-            ) return@withLock null
             lastAttemptMs = now
             lastAttemptUrl = updateUrl
 
@@ -95,7 +142,10 @@ internal class DefaultVideoSourceCatalogRepository(
             if (result.status == 304) {
                 val record = sameUrlCache?.first ?: throw IOException("304 without a cached local list")
                 save(record.copy(checkedAtMs = now))
-                return@withLock null
+                return@withLock VideoSourceRefreshResult.Unchanged(
+                    now,
+                    checkNotNull(sameUrlCache).second.sources.size,
+                )
             }
             val body = result.body?.takeIf { result.status == 200 }
                 ?: throw IOException("Video source catalog HTTP ${result.status}")
@@ -105,10 +155,14 @@ internal class DefaultVideoSourceCatalogRepository(
             // hand-edited JSON that keeps the same revision is still accepted.
             if (catalog == previous) {
                 save(checkNotNull(sameUrlCache).first.copy(etag = result.etag, checkedAtMs = now))
-                return@withLock null
+                return@withLock VideoSourceRefreshResult.Unchanged(now, catalog.sources.size)
             }
             save(CachedVideoSources(body, result.etag, now, updateUrl))
-            catalog.sources.takeUnless { it == previous?.sources }
+            if (catalog.sources == previous?.sources) {
+                VideoSourceRefreshResult.Unchanged(now, catalog.sources.size)
+            } else {
+                VideoSourceRefreshResult.Updated(catalog.sources, now)
+            }
         }
     }
 

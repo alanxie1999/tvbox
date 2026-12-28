@@ -377,6 +377,24 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     enabled = state.appSettingsLoaded, valueMaxLines = 2,
                 ) { editor = SettingsEditor.VideoSourceUpdateUrl }
                 SettingsDivider()
+                val sourceUpdate = state.videoSourceUpdate
+                SettingsRow(
+                    "立即更新影视源",
+                    if (sourceUpdate.updating) "更新中…" else "立即检查",
+                    enabled = state.appSettingsLoaded && settings.useDefaultVideoSources &&
+                        !sourceUpdate.updating,
+                ) { actions.refreshVideoSourcesNow() }
+                Text(
+                    videoSourceUpdateStatusText(sourceUpdate),
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (sourceUpdate.isError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+                SettingsDivider()
                 SettingsRow(
                     "管理自定义影视源", "${settings.customVideoApiLines.size} 个来源",
                     enabled = state.appSettingsLoaded,
@@ -735,4 +753,17 @@ private fun VideoSourceUpdateUrlDialog(
             }
         },
     )
+}
+
+/** Status line under the manual update row: last successful check time, count and latest result. */
+private fun videoSourceUpdateStatusText(status: VideoSourceUpdateUiState): String {
+    val checked = status.lastCheckedAtMs?.let { ms ->
+        val time = java.time.Instant.ofEpochMilli(ms)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        "上次检查：$time"
+    } ?: "尚未检查"
+    val count = status.sourceCount?.let { " · $it 个源" }.orEmpty()
+    val message = status.message?.let { " · $it" }.orEmpty()
+    return checked + count + message
 }

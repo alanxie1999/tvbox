@@ -28,6 +28,7 @@ import com.tvbox.app.data.MovieRepository
 import com.tvbox.app.data.OnlineTitleSuggestionRepository
 import com.tvbox.app.data.TitleSuggestionRepository
 import com.tvbox.app.data.VideoSourceCatalogRepository
+import com.tvbox.app.data.VideoSourceRefreshResult
 import com.tvbox.app.data.MovieDetailUpdate
 import com.tvbox.app.data.PlaybackHealthRepository
 import com.tvbox.app.data.DefaultPlatformLiveRepository
@@ -155,6 +156,15 @@ data class HistoryResumeState(
     val failurePositionMs: Long? = null,
 )
 
+/** Video source update status shown in settings: progress, last check time and latest result. */
+data class VideoSourceUpdateUiState(
+    val updating: Boolean = false,
+    val lastCheckedAtMs: Long? = null,
+    val sourceCount: Int? = null,
+    val message: String? = null,
+    val isError: Boolean = false,
+)
+
 data class TvBoxUiState(
     val screen: TvScreen = TvScreen.Home,
     val settingsReturnScreen: TvScreen = TvScreen.Home,
@@ -267,6 +277,7 @@ data class TvBoxUiState(
     val videoApiConfigServerUrl: String? = null,
     val videoApiConfigServerError: String? = null,
     val videoApiConfigSavedMessage: String? = null,
+    val videoSourceUpdate: VideoSourceUpdateUiState = VideoSourceUpdateUiState(),
 ) {
     val liveChannels: List<LiveChannel>
         get() = liveCatalog.channelsFor(liveSourceId)
@@ -398,6 +409,8 @@ class TvBoxViewModel(
                 .getOrDefault(AppSettings())
             videoSourceCatalogRepository?.loadCachedSources(settings.videoSourceUpdateUrl)
                 ?.let(repository::replaceDefaultApiLines)
+            val cachedSourceStatus = videoSourceCatalogRepository
+                ?.loadCachedStatus(settings.videoSourceUpdateUrl)
             repository.updateCustomApiLines(settings.customVideoApiLines.toApiLines())
             repository.setDefaultApiLinesEnabled(settings.useDefaultVideoSources)
             val availableApiLines = repository.apiLines
@@ -415,6 +428,10 @@ class TvBoxViewModel(
                     } else HomeFeedMode.Catalog,
                     appSettings = settings,
                     appSettingsLoaded = true,
+                    videoSourceUpdate = VideoSourceUpdateUiState(
+                        lastCheckedAtMs = cachedSourceStatus?.checkedAtMs,
+                        sourceCount = cachedSourceStatus?.sourceCount,
+                    ),
                     playbackHealth = playbackHealth,
                 )
             }
@@ -435,31 +452,127 @@ class TvBoxViewModel(
         }
     }
 
-    fun syncVideoSources() {
+    fun syncVideoSources() = refreshVideoSources(manual = false)
+
+    /** Manual "update now" from settings: bypasses the 24-hour window and applies immediately. */
+    fun refreshVideoSourcesNow() = refreshVideoSources(manual = true)
+
+    private fun refreshVideoSources(manual: Boolean) {
         val catalog = videoSourceCatalogRepository ?: return
         if (!videoSourceSettingsLoaded || !_state.value.appSettings.useDefaultVideoSources ||
             videoSourceSyncJob?.isActive == true
         ) return
+        val updateUrl = _state.value.appSettings.videoSourceUpdateUrl
+        _state.update {
+            it.copy(videoSourceUpdate = it.videoSourceUpdate.copy(updating = true, isError = false))
+        }
         videoSourceSyncJob = viewModelScope.launch {
             try {
-                val sources = catalog.refreshSources(_state.value.appSettings.videoSourceUpdateUrl)
+                val result = catalog.refreshSources(updateUrl, forceRefresh = manual)
                 currentCoroutineContext().ensureActive()
-                if (sources != null) pendingDefaultVideoSources = sources
+                when (result) {
+                    is VideoSourceRefreshResult.Updated -> {
+                        if (manual) {
+                            // Settings-triggered update applies right away instead of waiting
+                            // for a navigation/refresh boundary.
+                            pendingDefaultVideoSources = null
+                            val homeChanged = applyDefaultVideoSources(result.sources)
+                            if (homeChanged) refreshHome()
+                        } else {
+                            pendingDefaultVideoSources = result.sources
+                        }
+                        updateVideoSourceStatus(
+                            checkedAtMs = result.checkedAtMs,
+                            sourceCount = result.sources.size,
+                            message = "已更新 ${result.sources.size} 个源",
+                        )
+                    }
+                    is VideoSourceRefreshResult.Unchanged -> {
+                        if (manual && applyPendingVideoSources()) refreshHome()
+                        updateVideoSourceStatus(
+                            checkedAtMs = result.checkedAtMs,
+                            sourceCount = result.sourceCount,
+                            message = "已是最新（${result.sourceCount} 个源）",
+                        )
+                    }
+                    is VideoSourceRefreshResult.Skipped -> {
+                        // Automatic check inside the 24-hour window: keep the previous
+                        // status, only fill in the persisted check time/count if unknown.
+                        _state.update { state ->
+                            val current = state.videoSourceUpdate
+                            state.copy(
+                                videoSourceUpdate = current.copy(
+                                    updating = false,
+                                    lastCheckedAtMs = current.lastCheckedAtMs ?: result.checkedAtMs,
+                                    sourceCount = current.sourceCount ?: result.sourceCount,
+                                ),
+                            )
+                        }
+                    }
+                }
             } catch (cancelled: CancellationException) {
+                _state.update {
+                    it.copy(videoSourceUpdate = it.videoSourceUpdate.copy(updating = false))
+                }
                 throw cancelled
-            } catch (_: Exception) {
-                // A network or verification failure leaves the active list intact.
+            } catch (failure: Exception) {
+                // A network or verification failure leaves the active list intact; the
+                // status line reports it instead of failing silently.
+                updateVideoSourceStatus(
+                    checkedAtMs = _state.value.videoSourceUpdate.lastCheckedAtMs,
+                    sourceCount = _state.value.videoSourceUpdate.sourceCount,
+                    message = "更新失败：${videoSourceUpdateFailureText(failure)}",
+                    isError = true,
+                )
             }
         }
     }
 
-    // Apply only at navigation or refresh boundaries so a scan or playback keeps its source set.
+    private fun updateVideoSourceStatus(
+        checkedAtMs: Long?,
+        sourceCount: Int?,
+        message: String,
+        isError: Boolean = false,
+    ) {
+        _state.update {
+            it.copy(
+                videoSourceUpdate = VideoSourceUpdateUiState(
+                    updating = false,
+                    lastCheckedAtMs = checkedAtMs,
+                    sourceCount = sourceCount,
+                    message = message,
+                    isError = isError,
+                ),
+            )
+        }
+    }
+
+    private fun videoSourceUpdateFailureText(failure: Exception): String {
+        val detail = failure.message.orEmpty()
+        return when {
+            detail.contains("HTTP", ignoreCase = true) -> "服务器返回异常（$detail）"
+            failure is java.net.UnknownHostException -> "无法解析更新地址，请检查网络"
+            failure is java.net.SocketTimeoutException -> "连接超时，请稍后重试"
+            detail.isNotBlank() -> detail.take(60)
+            else -> "网络异常，请稍后重试"
+        }
+    }
+
+    // Automatic updates apply only at navigation or refresh boundaries so a scan or
+    // playback keeps its source set; manual updates call applyDefaultVideoSources directly.
     private fun applyPendingVideoSources(): Boolean {
         val pending = pendingDefaultVideoSources ?: return false
         val state = _state.value
         if (state.homeSourcePicker != null || !state.appSettings.useDefaultVideoSources) return false
         pendingDefaultVideoSources = null
-        repository.replaceDefaultApiLines(pending)
+        return applyDefaultVideoSources(pending)
+    }
+
+    /** Replace the default list now; returns true when the active home source changed. */
+    private fun applyDefaultVideoSources(sources: List<ApiLine>): Boolean {
+        val state = _state.value
+        if (!state.appSettings.useDefaultVideoSources) return false
+        repository.replaceDefaultApiLines(sources)
         val lines = repository.apiLines
         if (lines == state.apiLines) return false
         val active = lines.firstOrNull { it.id == state.selectedApiLineId }
@@ -1617,6 +1730,9 @@ class TvBoxViewModel(
         if (!enabled) {
             videoSourceSyncJob?.cancel()
             videoSourceSyncJob = null
+            _state.update {
+                it.copy(videoSourceUpdate = it.videoSourceUpdate.copy(updating = false))
+            }
         }
         applyVideoSourceSettings(current.appSettings.copy(useDefaultVideoSources = enabled))
         if (enabled) syncVideoSources()
@@ -1630,9 +1746,11 @@ class TvBoxViewModel(
         ) return
         val settings = current.appSettings.copy(videoSourceUpdateUrl = normalized)
         saveSettings(settings)
-        _state.update { it.copy(appSettings = settings) }
+        _state.update {
+            it.copy(appSettings = settings, videoSourceUpdate = VideoSourceUpdateUiState())
+        }
         // A changed address is fetched immediately, bypassing the 24-hour window.
-        syncVideoSources()
+        refreshVideoSourcesNow()
     }
 
     fun removeCustomVideoSource(sourceId: String) {
