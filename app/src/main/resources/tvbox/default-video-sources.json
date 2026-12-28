@@ -30,10 +30,10 @@
       ]
     },
     {
-      "id": "bfzy",
-      "name": "暴风",
+      "id": "lz",
+      "name": "量子",
       "baseUrls": [
-        "https://apibfzy.com/api.php/provide/vod/"
+        "https://api.juliang.live/api/provide/vod/"
       ]
     },
     {
