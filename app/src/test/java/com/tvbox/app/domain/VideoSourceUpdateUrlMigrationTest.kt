@@ -14,6 +14,14 @@ class VideoSourceUpdateUrlMigrationTest {
             DEFAULT_VIDEO_SOURCE_UPDATE_URL,
             migrateVideoSourceUpdateUrl("  $LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL  "),
         )
+        assertEquals(
+            DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+            migrateVideoSourceUpdateUrl(LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD),
+        )
+        assertEquals(
+            DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+            migrateVideoSourceUpdateUrl("  $LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD  "),
+        )
     }
 
     @Test

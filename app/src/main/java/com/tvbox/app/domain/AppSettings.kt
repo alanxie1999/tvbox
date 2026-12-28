@@ -3,15 +3,21 @@
 import kotlinx.serialization.Serializable
 
 /** Default JSON address the default video source list is refreshed from (at most once per 24 hours). */
-const val DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://mv.alanxie.cc.cd"
+const val DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://tv.tvv.ddns.ge"
 
-/** Previous default update address (v1.5.4); stored values equal to it migrate to the new default. */
+/** Previous default update addresses (v1.5.4/v1.5.5); stored values equal to them migrate to the new default. */
 const val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://tvbox-sources.alanxie.workers.dev/movies.json"
+const val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD = "https://mv.alanxie.cc.cd"
 
-/** Migrate a stored update address: only the old default is replaced, custom addresses are kept. */
+private val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URLS = setOf(
+    LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+    LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD,
+)
+
+/** Migrate a stored update address: only old defaults are replaced, custom addresses are kept. */
 fun migrateVideoSourceUpdateUrl(stored: String?): String = when {
     stored.isNullOrBlank() -> DEFAULT_VIDEO_SOURCE_UPDATE_URL
-    stored.trim() == LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL -> DEFAULT_VIDEO_SOURCE_UPDATE_URL
+    stored.trim() in LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URLS -> DEFAULT_VIDEO_SOURCE_UPDATE_URL
     else -> stored
 }
 
