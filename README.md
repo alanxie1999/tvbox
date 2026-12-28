@@ -88,8 +88,7 @@ TVBox 是一个面向 Android TV / 电视盒子的影视播放应用，使用 Ko
 
 从发行版页面下载适用于 Android 9 及以上的 APK。
 
-- [GitHub 发行版](https://github.com/ZxxXinI/tvbox/releases/latest)
-- [Gitee 发行版](https://gitee.com/zhen-xin/tv-box/releases)
+- [GitHub 发行版](https://github.com/alanxie1999/tvbox/releases/latest)
 
 通过 ADB 覆盖安装可保留本机数据。
 
@@ -99,7 +98,7 @@ adb install -r TVBox-v1.5.2.apk
 
 ## OTA 更新机制
 
-v1.4.3 起，应用检查 [Gitee 更新清单](https://gitee.com/zhen-xin/tv-box/raw/main/update.json)，从清单里的 `apkUrl` 下载安装包。仍通过 GitHub 检查更新的旧版本可以通过 [GitHub 更新清单](https://raw.githubusercontent.com/ZxxXinI/tvbox/main/update.json) 升级到本版。
+应用检查 [GitHub 更新清单](https://raw.githubusercontent.com/alanxie1999/tvbox/main/update.json)，从清单里的 `apkUrl` 下载安装包。仍通过 GitHub 检查更新的旧版本可以通过 [GitHub 更新清单](https://raw.githubusercontent.com/ZxxXinI/tvbox/main/update.json) 升级到本版。
 
 - `versionCode` 大于当前版本时会提示更新。APK 下载完成后校验大小和 SHA-256。
 - 关闭更新弹窗后，后台下载会继续。文件校验完成后可打开系统安装界面，安装仍由用户确认。
