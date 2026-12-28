@@ -1,19 +1,13 @@
-﻿# TVBox 仓库协作说明
+# TVBox 仓库协作说明（alanxie1999 Fork）
 
-## 提交和同步代码
+## 仓库与上游
 
-- 主 TVBox 工程提交后，同步推送到 GitHub 的 `origin/main` 和 Gitee 的 `gitee/main`。提交使用现有的 GitHub 隐私邮箱和昵称。如果用户明确要求只在本地提交，以当次要求为准。
-- GitHub 仓库为 [ZxxXinI/tvbox](https://github.com/ZxxXinI/tvbox)，Gitee 仓库为 [zhen-xin/tv-box](https://gitee.com/zhen-xin/tv-box)。Gitee 的 `agent` 是历史 OTA 分支，源码同步目标为 `main`。
-- 远端历史存在差异时，通过同步提交保留两边历史。推送后核对远端分支，确认两边的最新文件内容一致。
+- 本仓库为 [alanxie1999/tvbox](https://github.com/alanxie1999/tvbox)，Fork 自上游 [ZxxXinI/tvbox](https://github.com/ZxxXinI/tvbox)。
+- 同步上游更新时先合并上游 `main`，注意保留本仓库的更新链路改动：`AppUpdateRepository.kt` 的 `UPDATE_MANIFEST_URL`、`update.json` 的 `apkUrl`、README 的发行版链接，不要被上游的 Gitee 地址覆盖。
 
-## 同步发布附件
+## 更新链路
 
-- 发布 APK、更新清单或其他附件时，将同一份文件上传到 GitHub 和 Gitee 上对应版本的发行版。
-- Gitee 网页附件可使用 `playwright-cli` 技能上传。统一复用名为 `ZAI` 的 Edge 持久会话，在 Gitee 的发行版页面选择对应版本和附件文件。
-
-```powershell
-playwright-cli -s=ZAI open https://gitee.com/zhen-xin/tv-box/releases --headed --persistent --browser=msedge
-```
-
-- 首次登录、登录过期或遇到验证码时，由用户在浏览器里完成。之后使用同一个会话继续操作。
-- 上传完成后，在两边核对版本和附件名称。面向用户下载的 APK 可用未登录的请求完整下载，校验文件大小和 SHA-256。
+- App 检查更新的清单地址：`https://raw.githubusercontent.com/alanxie1999/tvbox/main/update.json`
+- 清单里的 `apkUrl` 指向本仓库 GitHub Releases 的对应版本附件。
+- 发布新版顺序：升版本号与 CHANGELOG → 本地构建并用自己的正式证书签名 → 打 tag 并在 GitHub Releases 上传 APK 与 `update.json` → 匿名下载核对大小和 SHA-256 → 最后更新 main 分支的 `update.json` 激活 OTA。
+- 签名证书必须始终使用同一份自己的正式证书；与上游作者的包签名不同，不能覆盖安装上游版本，需先卸载。
