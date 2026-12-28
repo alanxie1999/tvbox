@@ -36,6 +36,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tvbox.app.BuildConfig
 import com.tvbox.app.domain.AiProviders
+import com.tvbox.app.domain.DEFAULT_VIDEO_SOURCE_UPDATE_URL
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.TvFontScale
 import com.tvbox.app.domain.TvTheme
@@ -45,6 +46,7 @@ private const val OPEN_SOURCE_PROJECT_URL = "https://github.com/alanxie1999/tvbo
 
 private enum class SettingsEditor {
     Device, Theme, Font, Intro, Outro, PlaybackBuffer, Decoder, Statistics, ClearStatistics, Provider, VideoSources,
+    VideoSourceUpdateUrl,
     MobileVideoApi, MobileAi,
 }
 
@@ -249,6 +251,11 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                 dismissButton = { SettingsActionButton("取消", backToStatistics) },
             )
         }
+        SettingsEditor.VideoSourceUpdateUrl -> VideoSourceUpdateUrlDialog(
+            currentUrl = settings.videoSourceUpdateUrl,
+            onDismiss = dismiss,
+            onSave = actions::updateVideoSourceUpdateUrl,
+        )
         SettingsEditor.MobileVideoApi, SettingsEditor.MobileAi, null -> Unit
     }
 
@@ -364,6 +371,11 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     "豆瓣热播", state.canShowDoubanHot, actions::updateShowDoubanHot,
                     enabled = state.appSettingsLoaded && settings.useDefaultVideoSources,
                 )
+                SettingsDivider()
+                SettingsRow(
+                    "影视源更新地址", settings.videoSourceUpdateUrl,
+                    enabled = state.appSettingsLoaded, valueMaxLines = 2,
+                ) { editor = SettingsEditor.VideoSourceUpdateUrl }
                 SettingsDivider()
                 SettingsRow(
                     "管理自定义影视源", "${settings.customVideoApiLines.size} 个来源",
@@ -672,4 +684,55 @@ private fun SettingsChoiceRow(
         }
         if (selected) Text("✓", color = colors.primary)
     }
+}
+
+@Composable
+private fun VideoSourceUpdateUrlDialog(
+    currentUrl: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var url by remember(currentUrl) { mutableStateOf(currentUrl) }
+    val trimmed = url.trim()
+    val valid = trimmed.startsWith("https://") && trimmed.length > "https://".length &&
+        trimmed.none(Char::isWhitespace)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("影视源更新地址") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "默认影视源清单的 JSON 地址，每 24 小时检查一次更新，没变化时使用本地缓存。保存后立即按新地址拉取。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it },
+                    label = { Text("JSON 地址（https）") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!valid) {
+                    Text(
+                        "请输入以 https:// 开头的完整地址。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            SettingsActionButton("保存", {
+                onSave(trimmed)
+                onDismiss()
+            }, enabled = valid)
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsActionButton("恢复默认", { url = DEFAULT_VIDEO_SOURCE_UPDATE_URL })
+                SettingsActionButton("取消", onDismiss)
+            }
+        },
+    )
 }

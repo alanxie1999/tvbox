@@ -396,7 +396,8 @@ class TvBoxViewModel(
         viewModelScope.launch {
             val settings = runCatching { appSettingsRepository.getSettings() }
                 .getOrDefault(AppSettings())
-            videoSourceCatalogRepository?.loadCachedSources()?.let(repository::replaceDefaultApiLines)
+            videoSourceCatalogRepository?.loadCachedSources(settings.videoSourceUpdateUrl)
+                ?.let(repository::replaceDefaultApiLines)
             repository.updateCustomApiLines(settings.customVideoApiLines.toApiLines())
             repository.setDefaultApiLinesEnabled(settings.useDefaultVideoSources)
             val availableApiLines = repository.apiLines
@@ -441,7 +442,7 @@ class TvBoxViewModel(
         ) return
         videoSourceSyncJob = viewModelScope.launch {
             try {
-                val sources = catalog.refreshSources()
+                val sources = catalog.refreshSources(_state.value.appSettings.videoSourceUpdateUrl)
                 currentCoroutineContext().ensureActive()
                 if (sources != null) pendingDefaultVideoSources = sources
             } catch (cancelled: CancellationException) {
@@ -1619,6 +1620,19 @@ class TvBoxViewModel(
         }
         applyVideoSourceSettings(current.appSettings.copy(useDefaultVideoSources = enabled))
         if (enabled) syncVideoSources()
+    }
+
+    fun updateVideoSourceUpdateUrl(url: String) {
+        val current = _state.value
+        val normalized = url.trim()
+        if (!current.appSettingsLoaded || normalized.isEmpty() ||
+            current.appSettings.videoSourceUpdateUrl == normalized
+        ) return
+        val settings = current.appSettings.copy(videoSourceUpdateUrl = normalized)
+        saveSettings(settings)
+        _state.update { it.copy(appSettings = settings) }
+        // A changed address is fetched immediately, bypassing the 24-hour window.
+        syncVideoSources()
     }
 
     fun removeCustomVideoSource(sourceId: String) {

@@ -7,6 +7,7 @@ import com.tvbox.app.domain.AppSettings
 import com.tvbox.app.domain.CustomAiConfig
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.CustomVideoApiLine
+import com.tvbox.app.domain.DEFAULT_VIDEO_SOURCE_UPDATE_URL
 import com.tvbox.app.domain.PlaybackBufferSettings
 import com.tvbox.app.domain.TvSourceSettings
 import com.tvbox.app.domain.TvFontScale
@@ -43,6 +44,8 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             homeSourcePromptHandled = prefs.getBoolean(KEY_HOME_SOURCE_PROMPT_HANDLED, false),
             customVideoApiLines = readCustomVideoApiLines(),
             useDefaultVideoSources = prefs.getBoolean(KEY_USE_DEFAULT_VIDEO_SOURCES, true),
+            videoSourceUpdateUrl = prefs.getString(KEY_VIDEO_SOURCE_UPDATE_URL, null)
+                ?.takeIf { it.isNotBlank() } ?: DEFAULT_VIDEO_SOURCE_UPDATE_URL,
             showDoubanHot = prefs.getBoolean(KEY_SHOW_DOUBAN_HOT, true),
             theme = TvTheme.fromStorageKey(prefs.getString(KEY_THEME, TvTheme.Default.storageKey)),
             fontScale = TvFontScale.fromStorageKey(prefs.getString(KEY_FONT_SCALE, TvFontScale.Normal.storageKey)),
@@ -87,6 +90,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .putBoolean(KEY_HOME_SOURCE_PROMPT_HANDLED, settings.homeSourcePromptHandled)
             .putString(KEY_CUSTOM_VIDEO_API_LINES, json.encodeToString(settings.customVideoApiLines))
             .putBoolean(KEY_USE_DEFAULT_VIDEO_SOURCES, settings.useDefaultVideoSources)
+            .putString(KEY_VIDEO_SOURCE_UPDATE_URL, settings.videoSourceUpdateUrl)
             .putBoolean(KEY_SHOW_DOUBAN_HOT, settings.showDoubanHot)
             .putString(KEY_THEME, settings.theme.storageKey)
             .putString(KEY_FONT_SCALE, settings.fontScale.storageKey)
@@ -140,6 +144,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
         const val KEY_HOME_SOURCE_PROMPT_HANDLED = "home_source_prompt_handled"
         const val KEY_CUSTOM_VIDEO_API_LINES = "custom_video_api_lines"
         const val KEY_USE_DEFAULT_VIDEO_SOURCES = "use_default_video_sources"
+        const val KEY_VIDEO_SOURCE_UPDATE_URL = "video_source_update_url"
         const val KEY_SHOW_DOUBAN_HOT = "show_douban_hot"
         const val KEY_THEME = "theme"
         const val KEY_FONT_SCALE = "font_scale"

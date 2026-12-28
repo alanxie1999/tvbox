@@ -1,11 +1,11 @@
 ﻿{
-  "versionCode": 10503,
-  "versionName": "1.5.3",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.3/TVBox-v1.5.3.apk",
-  "apkSha256": "40ab8762a348964e0f3fe9e838641e0d765edcda6ec30af586198027aed1efe5",
-  "apkSize": 6003124,
+  "versionCode": 10504,
+  "versionName": "1.5.4",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.4/TVBox-v1.5.4.apk",
+  "apkSha256": "1ef2f30f1a8e336a471c165d64b6ceb290c20f7ae9b273250ead7f5a80975de7",
+  "apkSize": 6003108,
   "force": false,
   "changelog": [
-    "更新链路切换到 alanxie1999/tvbox，OTA 清单与下载地址改走本仓库；删除红牛、魔都、新浪三个默认影视源；联网源目录改为本仓库自签名。本版使用新签名，旧版需卸载后安装。"
+    "影视源更新改为 JSON 地址（每 24 小时检查、ETag 缓存，设置里可改地址）；删除巨量源，红牛、魔都、新浪过滤保留。"
   ]
 }

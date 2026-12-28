@@ -2,6 +2,7 @@ package com.tvbox.app.data
 
 import android.content.Context
 import com.tvbox.app.domain.ApiLine
+import com.tvbox.app.domain.DEFAULT_VIDEO_SOURCE_UPDATE_URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -13,19 +14,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
-import java.security.KeyFactory
-import java.security.PublicKey
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
-import java.time.Instant
-import java.time.ZoneId
-import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-private const val CATALOG_URL = "https://raw.githubusercontent.com/alanxie1999/tvbox/main/video-sources-catalog.json"
 private const val MAX_RESPONSE_BYTES = 128 * 1024L
 private const val RETRY_DELAY_MS = 15 * 60_000L
-private val catalogZone = ZoneId.of("Asia/Shanghai")
+internal const val VIDEO_SOURCE_REFRESH_INTERVAL_MS = 24 * 60 * 60_000L
 private val catalogJson = Json { ignoreUnknownKeys = true }
 private val sourceIdPattern = Regex("[a-z0-9_-]{1,48}")
 
@@ -33,6 +26,7 @@ private val sourceIdPattern = Regex("[a-z0-9_-]{1,48}")
 internal data class VideoSourceCatalog(val revision: Long, val sources: List<ApiLine>)
 
 internal fun decodeVideoSourceCatalog(raw: String): VideoSourceCatalog {
+    require(raw.length <= MAX_RESPONSE_BYTES)
     val catalog = catalogJson.decodeFromString<VideoSourceCatalog>(raw.trimStart('\uFEFF'))
     require(catalog.revision > 0 && catalog.sources.size in 1..100)
     require(catalog.sources.map { it.id }.distinct().size == catalog.sources.size)
@@ -49,96 +43,84 @@ internal fun decodeVideoSourceCatalog(raw: String): VideoSourceCatalog {
 }
 
 @Serializable
-private data class SignedCatalog(val payload: String, val signature: String)
-
-@Serializable
 internal data class CachedVideoSources(
-    val envelope: String,
+    val json: String,
     val etag: String?,
-    val checkedDay: String,
+    val checkedAtMs: Long,
+    val url: String,
 )
-
-internal fun verifyVideoSourceCatalog(envelope: String, publicKey: PublicKey): VideoSourceCatalog {
-    require(envelope.length <= MAX_RESPONSE_BYTES)
-    val signed = catalogJson.decodeFromString<SignedCatalog>(envelope)
-    val payload = Base64.getDecoder().decode(signed.payload)
-    val signature = Base64.getDecoder().decode(signed.signature)
-    val verifier = Signature.getInstance("SHA256withRSA")
-    verifier.initVerify(publicKey)
-    verifier.update(payload)
-    require(verifier.verify(signature)) { "Invalid video source catalog signature" }
-    return decodeVideoSourceCatalog(payload.toString(Charsets.UTF_8))
-}
 
 internal data class VideoSourceCatalogResponse(
     val status: Int,
     val etag: String? = null,
-    val envelope: String? = null,
+    val body: String? = null,
 )
 
 interface VideoSourceCatalogRepository {
-    suspend fun loadCachedSources(): List<ApiLine>?
-    suspend fun refreshSources(): List<ApiLine>?
+    suspend fun loadCachedSources(updateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL): List<ApiLine>?
+    suspend fun refreshSources(updateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL): List<ApiLine>?
 }
 
 internal class DefaultVideoSourceCatalogRepository(
     private val load: () -> CachedVideoSources?,
     private val save: (CachedVideoSources) -> Unit,
-    private val fetch: (String?) -> VideoSourceCatalogResponse,
-    private val publicKey: PublicKey,
+    private val fetch: (url: String, etag: String?) -> VideoSourceCatalogResponse,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : VideoSourceCatalogRepository {
     private val mutex = Mutex()
     private var lastAttemptMs: Long? = null
+    private var lastAttemptUrl: String? = null
 
-    override suspend fun loadCachedSources(): List<ApiLine>? = withContext(Dispatchers.IO) {
-        readVerified()?.second?.sources
+    override suspend fun loadCachedSources(updateUrl: String): List<ApiLine>? = withContext(Dispatchers.IO) {
+        readCached()?.takeIf { it.first.url == updateUrl }?.second?.sources
     }
 
-    override suspend fun refreshSources(): List<ApiLine>? = withContext(Dispatchers.IO) {
+    override suspend fun refreshSources(updateUrl: String): List<ApiLine>? = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val cached = readVerified()
+            val cached = readCached()
+            val sameUrlCache = cached?.takeIf { it.first.url == updateUrl }
             val now = nowMs()
-            val day = Instant.ofEpochMilli(now).atZone(catalogZone).toLocalDate().toString()
-            if (cached?.first?.checkedDay == day) return@withLock null
-            if (lastAttemptMs?.let { now - it in 0 until RETRY_DELAY_MS } == true) return@withLock null
+            // Checked successfully within the last 24 hours for this URL: keep using the cache.
+            if (sameUrlCache != null && now - sameUrlCache.first.checkedAtMs in 0 until VIDEO_SOURCE_REFRESH_INTERVAL_MS) {
+                return@withLock null
+            }
+            // A changed URL bypasses both the 24-hour window and the retry delay.
+            if (lastAttemptUrl == updateUrl &&
+                lastAttemptMs?.let { now - it in 0 until RETRY_DELAY_MS } == true
+            ) return@withLock null
             lastAttemptMs = now
+            lastAttemptUrl = updateUrl
 
-            val result = fetch(cached?.first?.etag)
+            val result = fetch(updateUrl, sameUrlCache?.first?.etag)
             if (result.status == 304) {
-                val record = cached?.first ?: throw IOException("304 without a verified local list")
-                save(record.copy(checkedDay = day))
+                val record = sameUrlCache?.first ?: throw IOException("304 without a cached local list")
+                save(record.copy(checkedAtMs = now))
                 return@withLock null
             }
-            val envelope = result.envelope?.takeIf { result.status == 200 }
+            val body = result.body?.takeIf { result.status == 200 }
                 ?: throw IOException("Video source catalog HTTP ${result.status}")
-            val catalog = verifyVideoSourceCatalog(envelope, publicKey)
-            val previous = cached?.second
-            require(previous == null || catalog.revision > previous.revision || catalog == previous) {
-                "Rejected older or conflicting video source catalog revision"
-            }
-
+            val catalog = decodeVideoSourceCatalog(body)
+            val previous = sameUrlCache?.second
+            // Content equality decides change; revision only has to be positive, so a
+            // hand-edited JSON that keeps the same revision is still accepted.
             if (catalog == previous) {
-                save(checkNotNull(cached).first.copy(etag = result.etag, checkedDay = day))
+                save(checkNotNull(sameUrlCache).first.copy(etag = result.etag, checkedAtMs = now))
                 return@withLock null
             }
-            save(CachedVideoSources(envelope, result.etag, day))
+            save(CachedVideoSources(body, result.etag, now, updateUrl))
             catalog.sources.takeUnless { it == previous?.sources }
         }
     }
 
-    private fun readVerified(): Pair<CachedVideoSources, VideoSourceCatalog>? {
+    private fun readCached(): Pair<CachedVideoSources, VideoSourceCatalog>? {
         val record = runCatching(load).getOrNull() ?: return null
-        val catalog = runCatching { verifyVideoSourceCatalog(record.envelope, publicKey) }.getOrNull() ?: return null
+        val catalog = runCatching { decodeVideoSourceCatalog(record.json) }.getOrNull() ?: return null
         return record to catalog
     }
 }
 
 internal fun videoSourceCatalogRepository(context: Context): VideoSourceCatalogRepository {
     val preferences = context.applicationContext.getSharedPreferences("video_source_catalog", Context.MODE_PRIVATE)
-    val key = KeyFactory.getInstance("RSA").generatePublic(
-        X509EncodedKeySpec(Base64.getDecoder().decode(CATALOG_PUBLIC_KEY)),
-    )
     val client = OkHttpClient.Builder()
         .callTimeout(6, TimeUnit.SECONDS)
         .followRedirects(false)
@@ -146,21 +128,18 @@ internal fun videoSourceCatalogRepository(context: Context): VideoSourceCatalogR
     return DefaultVideoSourceCatalogRepository(
         load = { preferences.getString("snapshot", null)?.let { catalogJson.decodeFromString<CachedVideoSources>(it) } },
         save = { check(preferences.edit().putString("snapshot", catalogJson.encodeToString(it)).commit()) },
-        fetch = { etag ->
-            val request = Request.Builder().url(CATALOG_URL).header("Cache-Control", "no-cache").apply {
+        fetch = { url, etag ->
+            val request = Request.Builder().url(url).header("Cache-Control", "no-cache").apply {
                 if (etag != null) header("If-None-Match", etag)
             }.build()
             client.newCall(request).execute().use { response ->
-                val envelope = if (response.code == 200) {
+                val body = if (response.code == 200) {
                     val stream = response.body.source()
                     if (stream.request(MAX_RESPONSE_BYTES + 1)) throw IOException("Video source catalog too large")
                     stream.readUtf8()
                 } else null
-                VideoSourceCatalogResponse(response.code, response.header("ETag"), envelope)
+                VideoSourceCatalogResponse(response.code, response.header("ETag"), body)
             }
         },
-        publicKey = key,
     )
 }
-
-private const val CATALOG_PUBLIC_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9IIBR9qXKmefLAGZjM/tRLSBVBUQoHB6ZQ9Yhrj5MGQk/pPKq7sn6pHM3fxrJFfGOW9uxvy+rNA+okKJR4ZUOkjMymfYfBLcmU8IS3bYAt26nWtsUAhAVumhu+xOKHzgXR9JYVLUTD3y9o6DnCQ0UWDBGv4f4XfOts9QtWGaZBgRjMNdvnJdVPVI4YeCG+1SFcc5rGWWqTjYXEg+UIB2KadXICjBcLWZIIhYJ6SS7Ii40/ICZY7XC6BBgOokCNpsGxQu2Rh/mIU/L06WZf+FuMKPmzxtwx0ASd4Kv0zRIUuoepigyZbRMxTg/ePtFOgcW6g8CSbDdSwEAVBeB+BRJwIDAQAB"

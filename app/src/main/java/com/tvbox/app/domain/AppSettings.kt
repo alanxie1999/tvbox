@@ -2,11 +2,15 @@
 
 import kotlinx.serialization.Serializable
 
+/** Default JSON address the default video source list is refreshed from (at most once per 24 hours). */
+const val DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://tvbox-sources.alanxie.workers.dev/movies.json"
+
 data class AppSettings(
     val homeApiLineId: String = "liangzi",
     val homeSourcePromptHandled: Boolean = false,
     val customVideoApiLines: List<CustomVideoApiLine> = emptyList(),
     val useDefaultVideoSources: Boolean = true,
+    val videoSourceUpdateUrl: String = DEFAULT_VIDEO_SOURCE_UPDATE_URL,
     val showDoubanHot: Boolean = true,
     val theme: TvTheme = TvTheme.Default,
     val fontScale: TvFontScale = TvFontScale.Normal,

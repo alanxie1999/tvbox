@@ -7,71 +7,110 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
-import java.security.KeyPairGenerator
-import java.security.Signature
-import java.time.Instant
-import java.util.Base64
 
 class VideoSourceCatalogRepositoryTest {
     private val first = source("first")
     private val second = source("second")
 
     @Test
-    fun keepsCachedListAndSendsItsEtagOnlyOncePerShanghaiDay() = runBlocking {
+    fun keepsCachedListAndSendsItsEtagOnlyOncePer24Hours() = runBlocking {
         val fixture = Fixture()
         fixture.responses += response(1, first, etag = "v1")
         fixture.responses += VideoSourceCatalogResponse(304)
         fixture.responses += response(2, second, etag = "v2")
-        assertEquals(listOf(first), fixture.repository.refreshSources())
-        assertNull(fixture.repository.refreshSources())
-        fixture.nextDay()
-        assertNull(fixture.repository.refreshSources())
-        assertEquals(listOf(first), fixture.repository.loadCachedSources())
-        assertNull(fixture.repository.refreshSources())
-        fixture.nextDay()
-        assertEquals(listOf(second), fixture.repository.refreshSources())
+        assertEquals(listOf(first), fixture.repository.refreshSources(URL))
+        // Within 24 hours: no network, cache is used.
+        fixture.now += 23 * 60 * 60_000L
+        assertNull(fixture.repository.refreshSources(URL))
+        assertEquals(listOf(first), fixture.repository.loadCachedSources(URL))
+        // After 24 hours: conditional request, 304 refreshes the check time.
+        fixture.now += 60 * 60_000L
+        assertNull(fixture.repository.refreshSources(URL))
+        assertEquals(listOf(first), fixture.repository.loadCachedSources(URL))
+        fixture.now += 23 * 60 * 60_000L
+        assertNull(fixture.repository.refreshSources(URL))
+        fixture.now += 60 * 60_000L
+        assertEquals(listOf(second), fixture.repository.refreshSources(URL))
         assertEquals(listOf(null, "v1", "v1"), fixture.validators)
+        assertEquals(listOf(URL, URL, URL), fixture.requestedUrls)
     }
 
     @Test
-    fun invalidNetworkOrOlderCatalogNeverReplacesVerifiedCache() = runBlocking {
+    fun sameRevisionWithChangedContentIsAccepted() = runBlocking {
+        val fixture = Fixture()
+        fixture.responses += response(5, first, etag = "v1")
+        fixture.repository.refreshSources(URL)
+        fixture.now += VIDEO_SOURCE_REFRESH_INTERVAL_MS
+        // Hand-edited JSON may keep the same revision; content decides.
+        fixture.responses += response(5, second, etag = "v2")
+        assertEquals(listOf(second), fixture.repository.refreshSources(URL))
+        assertEquals(listOf(second), fixture.repository.loadCachedSources(URL))
+    }
+
+    @Test
+    fun unchangedContentUpdatesCheckTimeAndEtag() = runBlocking {
+        val fixture = Fixture()
+        fixture.responses += response(5, first, etag = "v1")
+        fixture.repository.refreshSources(URL)
+        fixture.now += VIDEO_SOURCE_REFRESH_INTERVAL_MS
+        fixture.responses += response(5, first, etag = "v1b")
+        assertNull(fixture.repository.refreshSources(URL))
+        assertEquals("v1b", fixture.saved!!.etag)
+        fixture.now += 60 * 60_000L
+        assertNull(fixture.repository.refreshSources(URL))
+        assertEquals(2, fixture.validators.size)
+    }
+
+    @Test
+    fun changedUrlBypasses24HourWindowAndDoesNotSendOldEtag() = runBlocking {
+        val fixture = Fixture()
+        fixture.responses += response(5, first, etag = "v1")
+        fixture.repository.refreshSources(URL)
+        fixture.now += 60_000L
+        fixture.responses += response(5, second, etag = "other")
+        assertEquals(listOf(second), fixture.repository.refreshSources(OTHER_URL))
+        assertEquals(listOf(null, null), fixture.validators)
+        assertEquals(listOf(second), fixture.repository.loadCachedSources(OTHER_URL))
+        assertNull(fixture.repository.loadCachedSources(URL))
+    }
+
+    @Test
+    fun invalidNetworkContentNeverReplacesCache() = runBlocking {
         val fixture = Fixture()
         fixture.responses += response(2, second, etag = "v2")
-        fixture.repository.refreshSources()
-        fixture.nextDay()
-        fixture.responses += response(1, first, etag = "v1")
-        assertTrue(runCatching { fixture.repository.refreshSources() }.isFailure)
-        assertEquals(listOf(second), fixture.repository.loadCachedSources())
-        assertNull(fixture.repository.refreshSources())
-        fixture.now += 16 * 60_000L
-
-        val original = response(3, first, etag = "v3")
-        fixture.responses += original.copy(envelope = original.envelope!!.replace("\"signature\":\"", "\"signature\":\"AAAA"))
-        assertTrue(runCatching { fixture.repository.refreshSources() }.isFailure)
-        assertEquals(listOf(second), fixture.repository.loadCachedSources())
+        fixture.repository.refreshSources(URL)
+        fixture.now += VIDEO_SOURCE_REFRESH_INTERVAL_MS
+        fixture.responses += VideoSourceCatalogResponse(200, "bad", "{\"revision\":0,\"sources\":[]}")
+        assertTrue(runCatching { fixture.repository.refreshSources(URL) }.isFailure)
+        assertEquals(listOf(second), fixture.repository.loadCachedSources(URL))
         assertEquals("v2", fixture.saved!!.etag)
+        // Retry delay still applies after a failed attempt.
+        assertNull(fixture.repository.refreshSources(URL))
+        fixture.now += 16 * 60_000L
+        fixture.responses += response(3, first, etag = "v3")
+        assertEquals(listOf(first), fixture.repository.refreshSources(URL))
     }
 
     @Test
-    fun networkFailureKeepsCachedSourcesAndCanRetryLaterThatDay() = runBlocking {
+    fun networkFailureKeepsCachedSourcesAndCanRetryLater() = runBlocking {
         val fixture = Fixture()
         fixture.responses += response(1, first, etag = "v1")
-        fixture.repository.refreshSources()
-        fixture.nextDay()
-        assertTrue(runCatching { fixture.repository.refreshSources() }.exceptionOrNull() is IOException)
-        assertEquals(listOf(first), fixture.repository.loadCachedSources())
+        fixture.repository.refreshSources(URL)
+        fixture.now += VIDEO_SOURCE_REFRESH_INTERVAL_MS
+        assertTrue(runCatching { fixture.repository.refreshSources(URL) }.exceptionOrNull() is IOException)
+        assertEquals(listOf(first), fixture.repository.loadCachedSources(URL))
         fixture.now += 16 * 60_000L
         fixture.responses += response(2, second, etag = "v2")
-        assertEquals(listOf(second), fixture.repository.refreshSources())
+        assertEquals(listOf(second), fixture.repository.refreshSources(URL))
     }
 
     @Test
-    fun rejectsUnverifiedLocalDataAndDoesNotSendItsEtag() = runBlocking {
+    fun rejectsInvalidLocalDataAndDoesNotSendItsEtag() = runBlocking {
         val fixture = Fixture()
-        fixture.saved = CachedVideoSources("{\"payload\":\"a\",\"signature\":\"b\"}", "incorrect", "2026-11-27")
-        assertNull(fixture.repository.loadCachedSources())
+        fixture.saved = CachedVideoSources("not json", "incorrect", fixture.now, URL)
+        assertNull(fixture.repository.loadCachedSources(URL))
         fixture.responses += response(1, first, etag = "v1")
-        assertEquals(listOf(first), fixture.repository.refreshSources())
+        assertEquals(listOf(first), fixture.repository.refreshSources(URL))
         assertEquals(listOf<String?>(null), fixture.validators)
     }
 
@@ -88,40 +127,37 @@ class VideoSourceCatalogRepositoryTest {
                 first.copy(baseUrls = listOf("https://example.test/?value=1")),
             ))))
         }.isFailure)
+        assertTrue(runCatching {
+            decodeVideoSourceCatalog(Json.encodeToString(VideoSourceCatalog(0, listOf(first))))
+        }.isFailure)
     }
 
     private fun response(revision: Long, source: ApiLine, etag: String): VideoSourceCatalogResponse {
-        val payload = Json.encodeToString(VideoSourceCatalog(revision, listOf(source))).toByteArray()
-        val signer = Signature.getInstance("SHA256withRSA")
-        signer.initSign(keys.private)
-        signer.update(payload)
-        val base64 = Base64.getEncoder()
-        val envelope = """{"payload":"${base64.encodeToString(payload)}","signature":"${base64.encodeToString(signer.sign())}"}"""
-        return VideoSourceCatalogResponse(200, etag, envelope)
+        val body = Json.encodeToString(VideoSourceCatalog(revision, listOf(source)))
+        return VideoSourceCatalogResponse(200, etag, body)
     }
 
     private class Fixture {
-        var now = Instant.parse("2026-11-27T15:59:00Z").toEpochMilli()
+        var now = 1_700_000_000_000L
         var saved: CachedVideoSources? = null
         val validators = mutableListOf<String?>()
+        val requestedUrls = mutableListOf<String>()
         val responses = ArrayDeque<VideoSourceCatalogResponse>()
         val repository = DefaultVideoSourceCatalogRepository(
             load = { saved },
             save = { saved = it },
-            fetch = { etag ->
+            fetch = { url, etag ->
+                requestedUrls += url
                 validators += etag
                 responses.removeFirstOrNull() ?: throw IOException("Controlled network failure")
             },
-            publicKey = keys.public,
             nowMs = { now },
         )
-        fun nextDay() {
-            now += if (now == Instant.parse("2026-11-27T15:59:00Z").toEpochMilli()) 16 * 60_000L else 24 * 60 * 60_000L
-        }
     }
 
     private companion object {
-        val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        const val URL = "https://sources.example.test/movies.json"
+        const val OTHER_URL = "https://other.example.test/movies.json"
         fun source(id: String) = ApiLine(id, id, listOf("https://$id.example.test/api/"))
     }
 }

@@ -1,5 +1,5 @@
 ﻿{
-  "revision": 2,
+  "revision": 3,
   "sources": [
     {
       "id": "liangzi",
@@ -27,13 +27,6 @@
       "name": "电影天堂",
       "baseUrls": [
         "https://api.dyttcj.com/api.php/provide/vod/at/json/"
-      ]
-    },
-    {
-      "id": "JL",
-      "name": "巨量",
-      "baseUrls": [
-        "https://api.juliang.live/api/provide/vod/"
       ]
     },
     {
