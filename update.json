@@ -1,7 +1,7 @@
 ﻿{
   "versionCode": 10502,
   "versionName": "1.5.2",
-  "apkUrl": "https://gitee.com/zhen-xin/tv-box/releases/download/v1.5.2/TVBox-v1.5.2.apk",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.2/TVBox-v1.5.2.apk",
   "apkSha256": "8d07a3404eb7b6319356b63e54f422d568431df9c87b12c6bbfd6ec4d26e1424",
   "apkSize": 6003344,
   "force": false,
