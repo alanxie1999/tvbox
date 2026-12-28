@@ -777,11 +777,12 @@ private fun HistoryScreen(
                 }
             } else {
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = TvLayout.HistoryGridMinWidth),
+                    // Phone portrait gets two columns instead of one oversized card.
+                    columns = GridCells.Adaptive(minSize = if (mobile) 150.dp else TvLayout.HistoryGridMinWidth),
                     state = historyGrid,
                     contentPadding = PaddingValues(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (mobile) 12.dp else 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (mobile) 16.dp else 22.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(state.historyItems, key = { "${it.apiLineId}:${it.movieId}" }) { item ->

@@ -95,6 +95,7 @@ private fun ImmersiveDetailContent(state: TvBoxUiState, actions: TvBoxViewModel,
             onEpisode = { actions.openPlayer(state.selectedSourceIndex, it) },
             spacing = 8.dp,
             pagePadding = padding,
+            autoFocus = !state.useMobileLayout,
             backdrop = { modifier ->
                 ImmersiveBackdrop(
                     model = movie.posterUrl.takeIf(String::isNotBlank),

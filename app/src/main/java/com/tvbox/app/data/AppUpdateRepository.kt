@@ -282,7 +282,8 @@ private data class UpdateManifestDto(
     @SerialName("changelog") val changelog: List<String> = emptyList(),
 )
 
-private const val UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/alanxie1999/tvbox/main/update.json"
+// Per-flavor manifest: tv reads update.json, mobile reads update-mobile.json.
+private val UPDATE_MANIFEST_URL: String = BuildConfig.UPDATE_MANIFEST_URL
 private const val USER_AGENT = "TVBox-Android"
 
 @Serializable

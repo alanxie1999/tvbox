@@ -1,13 +1,12 @@
-package com.tvbox.app.ui
+package com.tvbox.app.domain
 
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import com.tvbox.app.domain.DeviceMode
 
-/** Advisory only: an explicit user setting always controls playback. */
+/** Hardware detection: televisions/boxes report a TV uiMode or leanback feature. */
 @Suppress("DEPRECATION")
-internal fun Context.detectDeviceMode(): DeviceMode {
+fun Context.detectDeviceMode(): DeviceMode {
     val uiModeType = resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
     val television = uiModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||

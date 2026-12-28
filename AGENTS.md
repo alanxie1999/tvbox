@@ -7,7 +7,8 @@
 
 ## 更新链路
 
-- App 检查更新的清单地址：`https://raw.githubusercontent.com/alanxie1999/tvbox/main/update.json`
+- 双 flavor 共用代码：`tv`（包名 `com.tvbox.app`，更新清单 `update.json`）与 `mobile`（包名 `com.tvbox.mobile`，版本独立，更新清单 `update-mobile.json`，Release 标签 `mobile-vX.Y.Z`）；清单地址由 flavor 的 `BuildConfig.UPDATE_MANIFEST_URL` 区分，不要串版。构建任务分别为 `assembleTvRelease` / `assembleMobileRelease`。
+- App 检查更新的清单地址：TV 版 `https://raw.githubusercontent.com/alanxie1999/tvbox/main/update.json`，手机版 `https://raw.githubusercontent.com/alanxie1999/tvbox/main/update-mobile.json`
 - 清单里的 `apkUrl` 指向本仓库 GitHub Releases 的对应版本附件。
 - 发布新版顺序：升版本号与 CHANGELOG → 本地构建并用自己的正式证书签名 → 打 tag 并在 GitHub Releases 上传 APK 与 `update.json` → 匿名下载核对大小和 SHA-256 → 最后更新 main 分支的 `update.json` 激活 OTA。
 - 签名证书必须始终使用同一份自己的正式证书；与上游作者的包签名不同，不能覆盖安装上游版本，需先卸载。

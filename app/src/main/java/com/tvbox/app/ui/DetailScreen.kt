@@ -106,20 +106,23 @@ private fun ClassicDetailScreen(
     actions: TvBoxViewModel,
 ) {
     PageSurface { padding ->
+        val contentPadding = if (state.useMobileLayout) {
+            PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+        } else padding
         when {
-            state.detailLoading -> LoadingState(text = "正在加载详情", modifier = Modifier.padding(padding))
+            state.detailLoading -> LoadingState(text = "正在加载详情", modifier = Modifier.padding(contentPadding))
             state.detailError != null -> ErrorState(
                 message = state.detailError,
                 onRetry = actions::retryCurrent,
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(contentPadding),
             )
             state.detailMovie == null -> ErrorState(
                 message = "影片详情为空",
                 onRetry = actions::goBack,
-                modifier = Modifier.padding(padding),
+                modifier = Modifier.padding(contentPadding),
             )
             else -> key(state.detailMovie.apiLineId, state.detailMovie.id) {
-                ClassicDetailContent(state, actions, state.detailMovie, Modifier.padding(padding))
+                ClassicDetailContent(state, actions, state.detailMovie, Modifier.padding(contentPadding))
             }
         }
     }
@@ -145,14 +148,16 @@ private fun ClassicDetailContent(
         expanded = false
         restoreExpandFocus = true
     }
+    val mobile = state.useMobileLayout
     LaunchedEffect(Unit) {
         returningFromPlayback = false
-        if (!restoreEpisode || !canPlay) {
+        // Touch devices should not get a TV focus ring on entry.
+        if (!mobile && (!restoreEpisode || !canPlay)) {
             (if (canPlay) playFocus else backFocus).requestPlayerControlFocus()
         }
     }
     LaunchedEffect(restoreExpandFocus) {
-        if (restoreExpandFocus) {
+        if (restoreExpandFocus && !mobile) {
             expandFocus.requestPlayerControlFocus()
             restoreExpandFocus = false
         }
@@ -169,6 +174,7 @@ private fun ClassicDetailContent(
             selectedEpisodeIndex = state.selectedEpisodeIndex,
             onEpisode = playEpisode,
             restoreEpisodeOnEntry = restoreEpisode,
+            autoFocus = !mobile,
         ) {
             Column {
                 ClassicDetailHeader(
@@ -375,6 +381,7 @@ internal fun EpisodeGrid(
     pagePadding: Dp = 0.dp,
     backdrop: (@Composable (Modifier) -> Unit)? = null,
     restoreEpisodeOnEntry: Boolean? = null,
+    autoFocus: Boolean = true,
     header: (@Composable () -> Unit)? = null,
 ) {
     val episodes = source?.episodes.orEmpty()
@@ -405,7 +412,9 @@ internal fun EpisodeGrid(
         if (gridState.layoutInfo.visibleItemsInfo.none { it.index == gridIndex }) {
             gridState.scrollToItem(gridIndex)
         }
-        if (restoreEpisodeOnEntry == true) {
+        if (!autoFocus) {
+            restoredOnEntry = true
+        } else if (restoreEpisodeOnEntry == true) {
             focusRequesters[safeSelectedEpisodeIndex].requestPlayerControlFocus()
             restoredOnEntry = true
         } else {

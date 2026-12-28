@@ -43,6 +43,8 @@ data class AppSettings(
     val showPlaybackProgressLine: Boolean = true,
     val videoScaleMode: VideoScaleMode = VideoScaleMode.Fit,
     val deviceMode: DeviceMode = DeviceMode.Television,
+    /** True only after the user picks a mode in Settings; auto-detected defaults stay overridable. */
+    val deviceModeUserSet: Boolean = false,
     val defaultIntroSkipSeconds: Int = 0,
     val introSkipOverrides: Map<String, Int> = emptyMap(),
     val defaultOutroSkipSeconds: Int = 0,
@@ -77,7 +79,28 @@ enum class DeviceMode(val storageKey: String, val displayName: String, val descr
     companion object {
         fun fromStorageKey(value: String?): DeviceMode =
             entries.firstOrNull { it.storageKey == value } ?: Television
+
+        fun fromStorageKeyOrNull(value: String?): DeviceMode? =
+            entries.firstOrNull { it.storageKey == value }
     }
+}
+
+/**
+ * Initial device mode: an explicit user choice always wins. Otherwise the mobile
+ * flavor defaults to [DeviceMode.Mobile], and other builds follow [detected]
+ * (phone/tablet -> Mobile, television -> Television). Legacy installs that stored
+ * a mode without the user-set flag are treated as unset, so a phone that silently
+ * persisted the old Television default migrates to Mobile on upgrade.
+ */
+fun resolveDeviceMode(
+    storedKey: String?,
+    userSet: Boolean,
+    detected: DeviceMode,
+    flavorDefault: DeviceMode? = null,
+): DeviceMode {
+    if (userSet) DeviceMode.fromStorageKeyOrNull(storedKey)?.let { return it }
+    if (flavorDefault == DeviceMode.Mobile) return DeviceMode.Mobile
+    return detected
 }
 
 enum class VideoDecoderMode(val storageKey: String, val displayName: String, val description: String) {

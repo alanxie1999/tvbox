@@ -33,6 +33,8 @@ internal val TvBoxUiState.useMobileLayout: Boolean
 
 // Playback owns its orientation while the player is on screen.
 internal fun TvBoxUiState.browseOrientation(): Int? = when {
+    // Before settings load, MainActivity seeds orientation from hardware detection.
+    !appSettingsLoaded -> null
     screen == TvScreen.Live || screen == TvScreen.Player -> null
     screen == TvScreen.PlatformLive && platformLiveDestination == PlatformLiveDestination.Player -> null
     !useMobileLayout -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE

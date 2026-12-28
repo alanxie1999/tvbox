@@ -2504,8 +2504,8 @@ class TvBoxViewModel(
     }
 
     fun updateDeviceMode(mode: DeviceMode) {
-        if (_state.value.appSettings.deviceMode == mode) return
-        val settings = _state.value.appSettings.copy(deviceMode = mode)
+        // Even re-selecting the current mode counts as an explicit choice.
+        val settings = _state.value.appSettings.copy(deviceMode = mode, deviceModeUserSet = true)
         _state.update { it.copy(appSettings = settings) }
         saveSettings(settings)
     }

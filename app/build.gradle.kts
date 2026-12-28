@@ -55,6 +55,34 @@ android {
         versionCode = 10507
         versionName = "1.5.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField(
+            "String",
+            "UPDATE_MANIFEST_URL",
+            "\"https://raw.githubusercontent.com/alanxie1999/tvbox/main/update.json\"",
+        )
+        buildConfigField("String", "DEFAULT_DEVICE_MODE", "\"tv\"")
+    }
+
+    flavorDimensions += "device"
+    productFlavors {
+        create("tv") {
+            dimension = "device"
+            applicationId = "com.tvbox.app"
+            versionCode = 10507
+            versionName = "1.5.7"
+        }
+        create("mobile") {
+            dimension = "device"
+            applicationId = "com.tvbox.mobile"
+            versionCode = 10000
+            versionName = "1.0.0"
+            buildConfigField(
+                "String",
+                "UPDATE_MANIFEST_URL",
+                "\"https://raw.githubusercontent.com/alanxie1999/tvbox/main/update-mobile.json\"",
+            )
+            buildConfigField("String", "DEFAULT_DEVICE_MODE", "\"mobile\"")
+        }
     }
 
     signingConfigs {

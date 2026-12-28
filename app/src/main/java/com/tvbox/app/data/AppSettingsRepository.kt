@@ -5,7 +5,10 @@ import com.tvbox.app.domain.AiModelConfig
 import com.tvbox.app.domain.AiProviders
 import com.tvbox.app.domain.AppSettings
 import com.tvbox.app.domain.CustomAiConfig
+import com.tvbox.app.BuildConfig
 import com.tvbox.app.domain.DeviceMode
+import com.tvbox.app.domain.detectDeviceMode
+import com.tvbox.app.domain.resolveDeviceMode
 import com.tvbox.app.domain.CustomVideoApiLine
 import com.tvbox.app.domain.migrateVideoSourceUpdateUrl
 import com.tvbox.app.domain.PlaybackBufferSettings
@@ -29,7 +32,8 @@ interface AppSettingsRepository {
 }
 
 class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
-    private val prefs = context.applicationContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
     private val json = Json {
         ignoreUnknownKeys = true
         coerceInputValues = true
@@ -62,7 +66,8 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             showPlaybackProgressLine = prefs.getBoolean(KEY_SHOW_PLAYBACK_PROGRESS_LINE, true),
             videoDecoderMode = VideoDecoderMode.fromStorageKey(prefs.getString(KEY_VIDEO_DECODER_MODE, null)),
             videoScaleMode = VideoScaleMode.fromStorageKey(prefs.getString(KEY_VIDEO_SCALE_MODE, null)),
-            deviceMode = DeviceMode.fromStorageKey(prefs.getString(KEY_DEVICE_MODE, null)),
+            deviceMode = readDeviceMode(),
+            deviceModeUserSet = prefs.getBoolean(KEY_DEVICE_MODE_USER_SET, false),
             defaultIntroSkipSeconds = prefs.getInt(KEY_INTRO_SKIP_DEFAULT, 0).coerceIn(0, MAX_INTRO_SKIP_SECONDS),
             introSkipOverrides = runCatching {
                 json.decodeFromString<Map<String, Int>>(prefs.getString(KEY_INTRO_SKIP_OVERRIDES, "{}").orEmpty())
@@ -109,6 +114,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .putString(KEY_VIDEO_DECODER_MODE, settings.videoDecoderMode.storageKey)
             .putString(KEY_VIDEO_SCALE_MODE, settings.videoScaleMode.storageKey)
             .putString(KEY_DEVICE_MODE, settings.deviceMode.storageKey)
+            .putBoolean(KEY_DEVICE_MODE_USER_SET, settings.deviceModeUserSet)
             .putInt(KEY_INTRO_SKIP_DEFAULT, settings.defaultIntroSkipSeconds.coerceIn(0, MAX_INTRO_SKIP_SECONDS))
             .putString(KEY_INTRO_SKIP_OVERRIDES, json.encodeToString(settings.introSkipOverrides))
             .putInt(KEY_OUTRO_SKIP_DEFAULT, settings.defaultOutroSkipSeconds.coerceIn(0, MAX_OUTRO_SKIP_SECONDS))
@@ -116,6 +122,21 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .putString(KEY_TV_SOURCES, json.encodeToString(settings.tvSources))
             .apply()
         settings
+    }
+
+    private fun readDeviceMode(): DeviceMode {
+        val stored = prefs.getString(KEY_DEVICE_MODE, null)
+        val userSet = prefs.getBoolean(KEY_DEVICE_MODE_USER_SET, false)
+        val resolved = resolveDeviceMode(
+            storedKey = stored,
+            userSet = userSet,
+            detected = appContext.detectDeviceMode(),
+            flavorDefault = DeviceMode.fromStorageKeyOrNull(BuildConfig.DEFAULT_DEVICE_MODE),
+        )
+        if (!userSet && stored != resolved.storageKey) {
+            prefs.edit().putString(KEY_DEVICE_MODE, resolved.storageKey).apply()
+        }
+        return resolved
     }
 
     private fun readVideoSourceUpdateUrl(): String {
@@ -172,6 +193,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
         const val KEY_VIDEO_DECODER_MODE = "video_decoder_mode"
         const val KEY_VIDEO_SCALE_MODE = "video_scale_mode"
         const val KEY_DEVICE_MODE = "device_mode"
+        const val KEY_DEVICE_MODE_USER_SET = "device_mode_user_set"
         const val KEY_INTRO_SKIP_DEFAULT = "intro_skip_default_seconds"
         const val KEY_INTRO_SKIP_OVERRIDES = "intro_skip_movie_overrides"
         const val KEY_OUTRO_SKIP_DEFAULT = "outro_skip_default_seconds"

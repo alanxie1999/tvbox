@@ -39,6 +39,9 @@ class MobileUiTest {
     }
 
     @Test fun portraitBrowseDoesNotTakeOverTheExistingPlayerOrientationPolicies() {
+        // Before settings load, orientation is seeded from hardware detection.
+        assertNull(tv.copy(appSettingsLoaded = false).browseOrientation())
+        assertNull(phone.copy(appSettingsLoaded = false).browseOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, tv.browseOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, phone.browseOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, phone.copy(screen = TvScreen.Detail).browseOrientation())

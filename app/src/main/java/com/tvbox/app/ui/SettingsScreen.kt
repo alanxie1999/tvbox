@@ -38,6 +38,7 @@ import com.tvbox.app.BuildConfig
 import com.tvbox.app.domain.AiProviders
 import com.tvbox.app.domain.DEFAULT_VIDEO_SOURCE_UPDATE_URL
 import com.tvbox.app.domain.DeviceMode
+import com.tvbox.app.domain.detectDeviceMode
 import com.tvbox.app.domain.TvFontScale
 import com.tvbox.app.domain.TvTheme
 import com.tvbox.app.domain.VideoDecoderMode

@@ -174,6 +174,7 @@ private fun LivePlayerScreen(
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val activity = remember(context) { context.findActivityForLive() }
+    FullscreenWhilePlayingPageVisible(activity)
     val isTelevision = state.appSettings.deviceMode == DeviceMode.Television
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
     val initialRequestedOrientation = remember(activity) {
