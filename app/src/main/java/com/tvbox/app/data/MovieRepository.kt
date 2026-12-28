@@ -103,7 +103,7 @@ class DefaultMovieRepository(
     private val cacheRandom: Random = Random.Default,
 ) : MovieRepository {
     @Volatile private var customApiLines: List<ApiLine> = emptyList()
-    @Volatile private var defaultApiLines: List<ApiLine> = builtInApiLines
+    @Volatile private var defaultApiLines: List<ApiLine> = withoutRemovedDefaultSources(builtInApiLines)
     @Volatile private var defaultApiLinesEnabled = true
     private val categoriesCache = TimedLruCache<List<Category>>(maxEntries = 24)
     private val moviesCache = TimedLruCache<PagedMovies>(maxEntries = 80)
@@ -118,8 +118,14 @@ class DefaultMovieRepository(
     }
 
     override fun replaceDefaultApiLines(defaultApiLines: List<ApiLine>) {
-        if (defaultApiLines.isNotEmpty()) this.defaultApiLines = defaultApiLines.toList()
+        // 远程签名目录覆盖默认源时同样过滤已删除的源，避免红牛/魔都/新浪被带回来；
+        // 用户手动添加的自定义源走 updateCustomApiLines，不受此过滤影响。
+        val filtered = withoutRemovedDefaultSources(defaultApiLines)
+        if (filtered.isNotEmpty()) this.defaultApiLines = filtered
     }
+
+    private fun withoutRemovedDefaultSources(lines: List<ApiLine>): List<ApiLine> =
+        lines.filterNot { it.id in REMOVED_DEFAULT_SOURCE_IDS }
 
     override fun updateCustomApiLines(customApiLines: List<ApiLine>) {
         this.customApiLines = customApiLines
@@ -665,6 +671,7 @@ class DefaultMovieRepository(
     }
 
     private companion object {
+        val REMOVED_DEFAULT_SOURCE_IDS = setOf("hongniu", "mdzy", "xinlangaa")
         const val MAX_PARALLEL_SOURCE_REQUESTS = 3
         const val SEARCH_TIMEOUT_MS = 3_000L
         const val DETAIL_SOURCE_TIMEOUT_MS = 4_000L

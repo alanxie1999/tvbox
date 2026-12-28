@@ -680,6 +680,23 @@ class MovieRepositoryTest {
         assertEquals(3, repo.getHomeCatalogMovies(user.id, 1).movies.single().id)
     }
 
+    @Test
+    fun removedDefaultSourcesAreFilteredFromBuiltInAndRemoteCatalogButNotCustom() {
+        val keep = line("keep")
+        val repo = repository(
+            listOf(keep, line("hongniu"), line("mdzy"), line("xinlangaa")),
+            emptyMap(),
+        )
+        assertEquals(listOf(keep), repo.apiLines)
+        // 远程目录再次下发这三个源时仍被过滤
+        repo.replaceDefaultApiLines(listOf(keep, line("hongniu"), line("mdzy"), line("xinlangaa")))
+        assertEquals(listOf(keep), repo.apiLines)
+        // 用户手动添加的同 id 自定义源不过滤
+        val userHongniu = line("hongniu")
+        repo.updateCustomApiLines(listOf(userHongniu))
+        assertEquals(listOf(keep, userHongniu), repo.apiLines)
+    }
+
     private fun repository(
         lines: List<ApiLine>,
         apiByBaseUrl: Map<String, MacCmsApi>,

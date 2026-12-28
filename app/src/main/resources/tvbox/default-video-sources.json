@@ -1,5 +1,5 @@
 ﻿{
-  "revision": 1,
+  "revision": 2,
   "sources": [
     {
       "id": "liangzi",
@@ -66,13 +66,6 @@
       ]
     },
     {
-      "id": "mdzy",
-      "name": "魔都",
-      "baseUrls": [
-        "https://www.mdzyapi.com/api.php/provide/vod/"
-      ]
-    },
-    {
       "id": "zuid",
       "name": "最大",
       "baseUrls": [
@@ -91,20 +84,6 @@
       "name": "百度",
       "baseUrls": [
         "https://api.apibdzy.com/api.php/provide/vod/"
-      ]
-    },
-    {
-      "id": "hongniu",
-      "name": "红牛",
-      "baseUrls": [
-        "https://www.hongniuzy2.com/api.php/provide/vod/"
-      ]
-    },
-    {
-      "id": "xinlangaa",
-      "name": "新浪",
-      "baseUrls": [
-        "https://api.xinlangapi.me/xinlangapi.php/provide/vod/"
       ]
     },
     {

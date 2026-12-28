@@ -22,7 +22,7 @@ import java.time.ZoneId
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-private const val CATALOG_URL = "http://120.46.147.127/tvbox/sources.json"
+private const val CATALOG_URL = "https://raw.githubusercontent.com/alanxie1999/tvbox/main/video-sources-catalog.json"
 private const val MAX_RESPONSE_BYTES = 128 * 1024L
 private const val RETRY_DELAY_MS = 15 * 60_000L
 private val catalogZone = ZoneId.of("Asia/Shanghai")
@@ -163,4 +163,4 @@ internal fun videoSourceCatalogRepository(context: Context): VideoSourceCatalogR
     )
 }
 
-private const val CATALOG_PUBLIC_KEY = "MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAp+JLogMIIWMjh16O+cH+fetXeCtxHEn3G//nzhOr80YNN61u1SFIJzfbyeaY9PCk1wk4hu9NcrBNJvD/UJOxWOIWOTsy+XdHEdjrgXAymhCJ2ZujZNog93Lr2vql+Cd59tAOAn1ZpeflJAPmxIZbJkVxIO9gZlPYaGedwmGofpiQxdmDGBBuS0uWSFAZPMEkUHQ2enHsT1If+dPvbYg37mGRQqxWAGD7yZfnfhf6yEdsuCBRlHBQwMvw+j6h9Q5FAaC2c5Z56hLw7+L8kkRn3cA+lfhE18ECBxrOiEE+E9Ba4bGtHkEjRoATAxIUZ31yzsk1rH5wz9iu1CiRwC9cZG2L6+6kNEIQfj1PGN4AxsqV9mWDt2V/Gu58H+bgBuiMhYEjzqRDGybrkwCLkjl9o3yZHnHDfBtJl1Ud2W5uawKRWtSFB1/UFG0UcZiIkSmLW+upSXbFNOfWP/0vTN+H4foooX9pPihA6gL7ZOaypgrvRcEpM5/hLL8r0qsxdGqBAgMBAAE="
+private const val CATALOG_PUBLIC_KEY = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9IIBR9qXKmefLAGZjM/tRLSBVBUQoHB6ZQ9Yhrj5MGQk/pPKq7sn6pHM3fxrJFfGOW9uxvy+rNA+okKJR4ZUOkjMymfYfBLcmU8IS3bYAt26nWtsUAhAVumhu+xOKHzgXR9JYVLUTD3y9o6DnCQ0UWDBGv4f4XfOts9QtWGaZBgRjMNdvnJdVPVI4YeCG+1SFcc5rGWWqTjYXEg+UIB2KadXICjBcLWZIIhYJ6SS7Ii40/ICZY7XC6BBgOokCNpsGxQu2Rh/mIU/L06WZf+FuMKPmzxtwx0ASd4Kv0zRIUuoepigyZbRMxTg/ePtFOgcW6g8CSbDdSwEAVBeB+BRJwIDAQAB"
