@@ -671,7 +671,7 @@ class DefaultMovieRepository(
     }
 
     private companion object {
-        val REMOVED_DEFAULT_SOURCE_IDS = setOf("hongniu", "mdzy", "xinlangaa", "JL")
+        val REMOVED_DEFAULT_SOURCE_IDS = setOf("hongniu", "mdzy", "xinlangaa", "JL", "jl")
         const val MAX_PARALLEL_SOURCE_REQUESTS = 3
         const val SEARCH_TIMEOUT_MS = 3_000L
         const val DETAIL_SOURCE_TIMEOUT_MS = 4_000L

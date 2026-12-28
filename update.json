@@ -1,11 +1,11 @@
 ﻿{
-  "versionCode": 10504,
-  "versionName": "1.5.4",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.4/TVBox-v1.5.4.apk",
-  "apkSha256": "1ef2f30f1a8e336a471c165d64b6ceb290c20f7ae9b273250ead7f5a80975de7",
+  "versionCode": 10505,
+  "versionName": "1.5.5",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.5/TVBox-v1.5.5.apk",
+  "apkSha256": "cd448ac01d435f3fb63ee51221b9d5d7e1df9a52cae728f5839ee51a7d54c36f",
   "apkSize": 6003108,
   "force": false,
   "changelog": [
-    "影视源更新改为 JSON 地址（每 24 小时检查、ETag 缓存，设置里可改地址）；删除巨量源，红牛、魔都、新浪过滤保留。"
+    "默认影视源更新地址改为 https://mv.alanxie.cc.cd（每 24 小时检查、ETag 缓存，设置里可改地址）；巨量小写 jl 过滤补齐。"
   ]
 }
