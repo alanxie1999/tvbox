@@ -22,6 +22,16 @@ class VideoSourceUpdateUrlMigrationTest {
             DEFAULT_VIDEO_SOURCE_UPDATE_URL,
             migrateVideoSourceUpdateUrl("  $LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD  "),
         )
+        assertEquals(
+            DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+            migrateVideoSourceUpdateUrl(LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_TV),
+        )
+        assertEquals(
+            DEFAULT_VIDEO_SOURCE_UPDATE_URL,
+            migrateVideoSourceUpdateUrl("  $LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_TV  "),
+        )
+        assertEquals("https://mv.tvv.ddns.ge", DEFAULT_VIDEO_SOURCE_UPDATE_URL)
+        assertEquals("https://tv.tvv.ddns.ge", DEFAULT_LIVE_SOURCE_UPDATE_URL)
     }
 
     @Test

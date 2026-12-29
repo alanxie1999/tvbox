@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collect
 import com.tvbox.app.data.DefaultAppUpdateRepository
 import com.tvbox.app.data.videoSourceCatalogRepository
+import com.tvbox.app.data.liveSourceCatalogRepository
 import com.tvbox.app.data.LiveLinePreferences
 import com.tvbox.app.data.LocalTvSourceFileReader
 import com.tvbox.app.data.DefaultDoubanHotRepository
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.syncVideoSources()
+        viewModel.syncLiveSources()
         viewModel.setTvSubscriptionRefreshForeground(true)
     }
 
@@ -512,6 +514,7 @@ private class TvBoxViewModelFactory(
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        val liveSourceCatalog = liveSourceCatalogRepository(activity.applicationContext)
         return TvBoxViewModel(
             repository = DefaultMovieRepository(homePageCache = homePageCache(activity.applicationContext)),
             doubanHotRepository = DefaultDoubanHotRepository(
@@ -519,9 +522,13 @@ private class TvBoxViewModelFactory(
             ),
             appUpdateRepository = DefaultAppUpdateRepository(activity.applicationContext),
             videoSourceCatalogRepository = videoSourceCatalogRepository(activity.applicationContext),
+            liveSourceCatalogRepository = liveSourceCatalog,
             appSettingsRepository = SharedAppSettingsRepository(activity.applicationContext),
             playbackHealthRepository = SharedPlaybackHealthRepository(activity.applicationContext),
-            liveRepository = DefaultLiveRepository(subscriptionCache = createTvSubscriptionCache(activity.applicationContext)),
+            liveRepository = DefaultLiveRepository(
+                subscriptionCache = createTvSubscriptionCache(activity.applicationContext),
+                liveSourceCatalogRepository = liveSourceCatalog,
+            ),
             liveLinePreferences = LiveLinePreferences(activity.applicationContext),
             historyRepository = SharedHistoryRepository(activity.applicationContext),
             platformLiveRepository = DefaultPlatformLiveRepository(activity.applicationContext),

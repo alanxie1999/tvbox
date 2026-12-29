@@ -3,15 +3,20 @@
 import kotlinx.serialization.Serializable
 
 /** Default JSON address the default video source list is refreshed from (at most once per 24 hours). */
-const val DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://tv.tvv.ddns.ge"
+const val DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://mv.tvv.ddns.ge"
+
+/** Default address the default live TV channel list is refreshed from (at most once per 24 hours). */
+const val DEFAULT_LIVE_SOURCE_UPDATE_URL = "https://tv.tvv.ddns.ge"
 
 /** Previous default update addresses (v1.5.4/v1.5.5); stored values equal to them migrate to the new default. */
 const val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL = "https://tvbox-sources.alanxie.workers.dev/movies.json"
 const val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD = "https://mv.alanxie.cc.cd"
+const val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_TV = "https://tv.tvv.ddns.ge"
 
 private val LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URLS = setOf(
     LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL,
     LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_CC_CD,
+    LEGACY_DEFAULT_VIDEO_SOURCE_UPDATE_URL_TV,
 )
 
 /** Migrate a stored update address: only old defaults are replaced, custom addresses are kept. */
@@ -57,6 +62,8 @@ data class AppSettings(
 data class TvSourceSettings(
     val useDefaultSources: Boolean = true,
     val customSources: List<CustomTvSource> = emptyList(),
+    /** Address the default live channel list (m3u/txt) is refreshed from. */
+    val updateUrl: String = DEFAULT_LIVE_SOURCE_UPDATE_URL,
 ) {
     val hasEnabledSources: Boolean get() = useDefaultSources || customSources.isNotEmpty()
 }

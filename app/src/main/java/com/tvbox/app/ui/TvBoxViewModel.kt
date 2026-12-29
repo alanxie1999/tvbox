@@ -29,6 +29,8 @@ import com.tvbox.app.data.OnlineTitleSuggestionRepository
 import com.tvbox.app.data.TitleSuggestionRepository
 import com.tvbox.app.data.VideoSourceCatalogRepository
 import com.tvbox.app.data.VideoSourceRefreshResult
+import com.tvbox.app.data.LiveSourceCatalogRepository
+import com.tvbox.app.data.LiveSourceRefreshResult
 import com.tvbox.app.data.MovieDetailUpdate
 import com.tvbox.app.data.PlaybackHealthRepository
 import com.tvbox.app.data.DefaultPlatformLiveRepository
@@ -278,6 +280,7 @@ data class TvBoxUiState(
     val videoApiConfigServerError: String? = null,
     val videoApiConfigSavedMessage: String? = null,
     val videoSourceUpdate: VideoSourceUpdateUiState = VideoSourceUpdateUiState(),
+    val liveSourceUpdate: VideoSourceUpdateUiState = VideoSourceUpdateUiState(),
 ) {
     val liveChannels: List<LiveChannel>
         get() = liveCatalog.channelsFor(liveSourceId)
@@ -341,6 +344,7 @@ class TvBoxViewModel(
     private val appUpdateRepository: AppUpdateRepository = DefaultAppUpdateRepositoryPlaceholder(),
     private val appSettingsRepository: AppSettingsRepository = DefaultAppSettingsRepositoryPlaceholder(),
     private val videoSourceCatalogRepository: VideoSourceCatalogRepository? = null,
+    private val liveSourceCatalogRepository: LiveSourceCatalogRepository? = null,
     private val playbackHealthRepository: PlaybackHealthRepository = DefaultPlaybackHealthRepositoryPlaceholder(),
     private val historyRepository: HistoryRepository,
     private val platformLiveFavoritesRepository: PlatformLiveFavoritesRepository,
@@ -362,6 +366,7 @@ class TvBoxViewModel(
     private var immersiveCatalogSession = 0L
     private var homeSourceProbeJob: Job? = null
     private var videoSourceSyncJob: Job? = null
+    private var liveSourceSyncJob: Job? = null
     private var videoSourceSettingsLoaded = false
     private var pendingDefaultVideoSources: List<ApiLine>? = null
     private var doubanHotResolveJob: Job? = null
@@ -411,6 +416,8 @@ class TvBoxViewModel(
                 ?.let(repository::replaceDefaultApiLines)
             val cachedSourceStatus = videoSourceCatalogRepository
                 ?.loadCachedStatus(settings.videoSourceUpdateUrl)
+            val cachedLiveStatus = liveSourceCatalogRepository
+                ?.loadCachedStatus(settings.tvSources.updateUrl)
             repository.updateCustomApiLines(settings.customVideoApiLines.toApiLines())
             repository.setDefaultApiLinesEnabled(settings.useDefaultVideoSources)
             val availableApiLines = repository.apiLines
@@ -432,6 +439,10 @@ class TvBoxViewModel(
                         lastCheckedAtMs = cachedSourceStatus?.checkedAtMs,
                         sourceCount = cachedSourceStatus?.sourceCount,
                     ),
+                    liveSourceUpdate = VideoSourceUpdateUiState(
+                        lastCheckedAtMs = cachedLiveStatus?.checkedAtMs,
+                        sourceCount = cachedLiveStatus?.channelCount,
+                    ),
                     playbackHealth = playbackHealth,
                 )
             }
@@ -440,6 +451,7 @@ class TvBoxViewModel(
             loadHistory()
             videoSourceSettingsLoaded = true
             syncVideoSources()
+            syncLiveSources()
             if (settings.homeSourcePromptHandled || availableApiLines.isEmpty()) {
                 refreshHome()
             } else {
@@ -456,6 +468,100 @@ class TvBoxViewModel(
 
     /** Manual "update now" from settings: bypasses the 24-hour window and applies immediately. */
     fun refreshVideoSourcesNow() = refreshVideoSources(manual = true)
+
+    fun syncLiveSources() = refreshLiveSources(manual = false)
+
+    /** Manual live source update from settings: bypasses the 24-hour window. */
+    fun refreshLiveSourcesNow() = refreshLiveSources(manual = true)
+
+    private fun refreshLiveSources(manual: Boolean) {
+        val catalog = liveSourceCatalogRepository ?: return
+        if (!videoSourceSettingsLoaded || !_state.value.appSettings.tvSources.useDefaultSources ||
+            liveSourceSyncJob?.isActive == true
+        ) return
+        val updateUrl = _state.value.appSettings.tvSources.updateUrl
+        _state.update {
+            it.copy(liveSourceUpdate = it.liveSourceUpdate.copy(updating = true, isError = false))
+        }
+        liveSourceSyncJob = viewModelScope.launch {
+            try {
+                val result = catalog.refreshChannels(updateUrl, forceRefresh = manual)
+                currentCoroutineContext().ensureActive()
+                when (result) {
+                    is LiveSourceRefreshResult.Updated -> {
+                        updateLiveSourceStatus(
+                            result.checkedAtMs, result.channels.size,
+                            "已更新 ${result.channels.size} 个频道",
+                        )
+                        if (_state.value.screen == TvScreen.Live) loadLiveChannels()
+                    }
+                    is LiveSourceRefreshResult.Unchanged -> updateLiveSourceStatus(
+                        result.checkedAtMs, result.channelCount,
+                        "已是最新（${result.channelCount} 个频道）",
+                    )
+                    is LiveSourceRefreshResult.Skipped -> _state.update { state ->
+                        val current = state.liveSourceUpdate
+                        state.copy(
+                            liveSourceUpdate = current.copy(
+                                updating = false,
+                                lastCheckedAtMs = current.lastCheckedAtMs ?: result.checkedAtMs,
+                                sourceCount = current.sourceCount ?: result.channelCount,
+                            ),
+                        )
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                _state.update {
+                    it.copy(liveSourceUpdate = it.liveSourceUpdate.copy(updating = false))
+                }
+                throw cancelled
+            } catch (failure: Exception) {
+                // Failure keeps the cached/fallback channel list; the status line reports it.
+                updateLiveSourceStatus(
+                    _state.value.liveSourceUpdate.lastCheckedAtMs,
+                    _state.value.liveSourceUpdate.sourceCount,
+                    "更新失败：${videoSourceUpdateFailureText(failure)}",
+                    isError = true,
+                )
+            }
+        }
+    }
+
+    private fun updateLiveSourceStatus(
+        checkedAtMs: Long?,
+        channelCount: Int?,
+        message: String,
+        isError: Boolean = false,
+    ) {
+        _state.update {
+            it.copy(
+                liveSourceUpdate = VideoSourceUpdateUiState(
+                    updating = false,
+                    lastCheckedAtMs = checkedAtMs,
+                    sourceCount = channelCount,
+                    message = message,
+                    isError = isError,
+                ),
+            )
+        }
+    }
+
+    fun updateLiveSourceUpdateUrl(url: String) {
+        val current = _state.value
+        val normalized = url.trim()
+        if (!current.appSettingsLoaded || normalized.isEmpty() ||
+            current.appSettings.tvSources.updateUrl == normalized
+        ) return
+        val settings = current.appSettings.copy(
+            tvSources = current.appSettings.tvSources.copy(updateUrl = normalized),
+        )
+        saveSettings(settings)
+        _state.update {
+            it.copy(appSettings = settings, liveSourceUpdate = VideoSourceUpdateUiState())
+        }
+        // A changed address is fetched immediately, bypassing the 24-hour window.
+        refreshLiveSourcesNow()
+    }
 
     private fun refreshVideoSources(manual: Boolean) {
         val catalog = videoSourceCatalogRepository ?: return
@@ -943,7 +1049,15 @@ class TvBoxViewModel(
 
     fun setDefaultTvSources(enabled: Boolean) {
         if (!_state.value.appSettingsLoaded) return
+        if (!enabled) {
+            liveSourceSyncJob?.cancel()
+            liveSourceSyncJob = null
+            _state.update {
+                it.copy(liveSourceUpdate = it.liveSourceUpdate.copy(updating = false))
+            }
+        }
         updateTvSourceSettings(_state.value.appSettings.tvSources.copy(useDefaultSources = enabled))
+        if (enabled) syncLiveSources()
     }
 
     fun openTvSubscription() {

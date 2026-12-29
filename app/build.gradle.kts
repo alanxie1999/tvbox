@@ -52,8 +52,8 @@ android {
         applicationId = "com.tvbox.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 10507
-        versionName = "1.5.7"
+        versionCode = 10508
+        versionName = "1.5.8"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
             "String",
@@ -68,8 +68,8 @@ android {
         create("tv") {
             dimension = "device"
             applicationId = "com.tvbox.app"
-            versionCode = 10507
-            versionName = "1.5.7"
+            versionCode = 10508
+            versionName = "1.5.8"
         }
         create("mobile") {
             dimension = "device"

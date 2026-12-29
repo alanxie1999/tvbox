@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tvbox.app.BuildConfig
 import com.tvbox.app.domain.AiProviders
 import com.tvbox.app.domain.DEFAULT_VIDEO_SOURCE_UPDATE_URL
+import com.tvbox.app.domain.DEFAULT_LIVE_SOURCE_UPDATE_URL
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.detectDeviceMode
 import com.tvbox.app.domain.TvFontScale
@@ -47,7 +48,7 @@ private const val OPEN_SOURCE_PROJECT_URL = "https://github.com/alanxie1999/tvbo
 
 private enum class SettingsEditor {
     Device, Theme, Font, Intro, Outro, PlaybackBuffer, Decoder, Statistics, ClearStatistics, Provider, VideoSources,
-    VideoSourceUpdateUrl,
+    VideoSourceUpdateUrl, LiveSourceUpdateUrl,
     MobileVideoApi, MobileAi,
 }
 
@@ -252,10 +253,23 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                 dismissButton = { SettingsActionButton("取消", backToStatistics) },
             )
         }
-        SettingsEditor.VideoSourceUpdateUrl -> VideoSourceUpdateUrlDialog(
+        SettingsEditor.VideoSourceUpdateUrl -> SourceUpdateUrlDialog(
+            title = "影视源更新地址",
+            description = "默认影视源清单的 JSON 地址，每 24 小时检查一次更新，没变化时使用本地缓存。保存后立即按新地址拉取。",
+            fieldLabel = "JSON 地址（https）",
+            defaultUrl = DEFAULT_VIDEO_SOURCE_UPDATE_URL,
             currentUrl = settings.videoSourceUpdateUrl,
             onDismiss = dismiss,
             onSave = actions::updateVideoSourceUpdateUrl,
+        )
+        SettingsEditor.LiveSourceUpdateUrl -> SourceUpdateUrlDialog(
+            title = "电视源更新地址",
+            description = "默认电视直播清单（m3u/txt）的地址，每 24 小时检查一次更新，没变化时使用本地缓存，拉取失败使用内置兜底源。保存后立即按新地址拉取。",
+            fieldLabel = "清单地址（https）",
+            defaultUrl = DEFAULT_LIVE_SOURCE_UPDATE_URL,
+            currentUrl = settings.tvSources.updateUrl,
+            onDismiss = dismiss,
+            onSave = actions::updateLiveSourceUpdateUrl,
         )
         SettingsEditor.MobileVideoApi, SettingsEditor.MobileAi, null -> Unit
     }
@@ -386,7 +400,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                         !sourceUpdate.updating,
                 ) { actions.refreshVideoSourcesNow() }
                 Text(
-                    videoSourceUpdateStatusText(sourceUpdate),
+                    sourceUpdateStatusText(sourceUpdate, "个源"),
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (sourceUpdate.isError) {
@@ -406,6 +420,29 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                 SettingsSwitchRow(
                     "使用 TVBox 默认源", settings.tvSources.useDefaultSources, actions::setDefaultTvSources,
                     modifier = contentEntry,
+                )
+                SettingsDivider()
+                SettingsRow(
+                    "电视源更新地址", settings.tvSources.updateUrl,
+                    enabled = state.appSettingsLoaded, valueMaxLines = 2,
+                ) { editor = SettingsEditor.LiveSourceUpdateUrl }
+                SettingsDivider()
+                val liveUpdate = state.liveSourceUpdate
+                SettingsRow(
+                    "立即更新电视源",
+                    if (liveUpdate.updating) "更新中…" else "立即检查",
+                    enabled = state.appSettingsLoaded && settings.tvSources.useDefaultSources &&
+                        !liveUpdate.updating,
+                ) { actions.refreshLiveSourcesNow() }
+                Text(
+                    sourceUpdateStatusText(liveUpdate, "个频道"),
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (liveUpdate.isError) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
                 SettingsDivider()
                 SettingsRow(
@@ -706,7 +743,11 @@ private fun SettingsChoiceRow(
 }
 
 @Composable
-private fun VideoSourceUpdateUrlDialog(
+private fun SourceUpdateUrlDialog(
+    title: String,
+    description: String,
+    fieldLabel: String,
+    defaultUrl: String,
     currentUrl: String,
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
@@ -717,17 +758,14 @@ private fun VideoSourceUpdateUrlDialog(
         trimmed.none(Char::isWhitespace)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("影视源更新地址") },
+        title = { Text(title) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    "默认影视源清单的 JSON 地址，每 24 小时检查一次更新，没变化时使用本地缓存。保存后立即按新地址拉取。",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text(description, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = url,
                     onValueChange = { url = it },
-                    label = { Text("JSON 地址（https）") },
+                    label = { Text(fieldLabel) },
                     singleLine = false,
                     maxLines = 3,
                     modifier = Modifier.fillMaxWidth(),
@@ -749,7 +787,7 @@ private fun VideoSourceUpdateUrlDialog(
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsActionButton("恢复默认", { url = DEFAULT_VIDEO_SOURCE_UPDATE_URL })
+                SettingsActionButton("恢复默认", { url = defaultUrl })
                 SettingsActionButton("取消", onDismiss)
             }
         },
@@ -757,14 +795,14 @@ private fun VideoSourceUpdateUrlDialog(
 }
 
 /** Status line under the manual update row: last successful check time, count and latest result. */
-private fun videoSourceUpdateStatusText(status: VideoSourceUpdateUiState): String {
+private fun sourceUpdateStatusText(status: VideoSourceUpdateUiState, countUnit: String): String {
     val checked = status.lastCheckedAtMs?.let { ms ->
         val time = java.time.Instant.ofEpochMilli(ms)
             .atZone(java.time.ZoneId.systemDefault())
             .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
         "上次检查：$time"
     } ?: "尚未检查"
-    val count = status.sourceCount?.let { " · $it 个源" }.orEmpty()
+    val count = status.sourceCount?.let { " · $it $countUnit" }.orEmpty()
     val message = status.message?.let { " · $it" }.orEmpty()
     return checked + count + message
 }

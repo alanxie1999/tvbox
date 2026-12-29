@@ -54,6 +54,7 @@ data class CustomTvRefresh(val sources: List<LiveChannelSource>, val nextCheckIn
 class DefaultLiveRepository(
     private val sourceUrls: List<String> = LIVE_SOURCE_URLS,
     private val subscriptionCache: TvSubscriptionCache = TvSubscriptionCache.inMemory(),
+    private val liveSourceCatalogRepository: LiveSourceCatalogRepository? = null,
     private val nowMs: () -> Long = System::currentTimeMillis,
 ) : LiveRepository {
     private val subscriptionPermits = Semaphore(4)
@@ -70,7 +71,7 @@ class DefaultLiveRepository(
     private suspend fun getCatalog(settings: TvSourceSettings, force: Boolean): LiveChannelCatalog = coroutineScope {
         if (!settings.hasEnabledSources) return@coroutineScope LiveChannelCatalog()
 
-        val defaults = if (settings.useDefaultSources) async { available { loadDefaultChannels() } } else null
+        val defaults = if (settings.useDefaultSources) async { available { loadDefaultChannels(settings, force) } } else null
         val custom = settings.customSources.map { source ->
             async {
                 val channels = if (source.subscriptionUrl != null) readSubscription(source, force).channels
@@ -146,7 +147,32 @@ class DefaultLiveRepository(
         return withContext(Dispatchers.IO) { loadCustomTvChannels(downloadTvPlaylist(normalized)) }
     }
 
-    private suspend fun loadDefaultChannels(): List<LiveChannel> {
+    /**
+     * Default live channels come from the configured update address (24-hour check, ETag cache),
+     * the same mechanism as the video source list. Any failure falls back to the cached list,
+     * then to the built-in sources, so the live page is never blank because of the update feed.
+     */
+    private suspend fun loadDefaultChannels(settings: TvSourceSettings, force: Boolean): List<LiveChannel> {
+        val catalogRepository = liveSourceCatalogRepository
+        if (catalogRepository != null) {
+            try {
+                when (val result = catalogRepository.refreshChannels(settings.updateUrl, forceRefresh = force)) {
+                    is LiveSourceRefreshResult.Updated -> return result.channels
+                    is LiveSourceRefreshResult.Unchanged, is LiveSourceRefreshResult.Skipped ->
+                        catalogRepository.loadCachedChannels(settings.updateUrl)
+                            ?.takeIf { it.isNotEmpty() }?.let { return it }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                catalogRepository.loadCachedChannels(settings.updateUrl)
+                    ?.takeIf { it.isNotEmpty() }?.let { return it }
+            }
+        }
+        return loadFallbackChannels()
+    }
+
+    private suspend fun loadFallbackChannels(): List<LiveChannel> {
         var lastError: Throwable? = null
         sourceUrls.forEach { sourceUrl ->
             try {
