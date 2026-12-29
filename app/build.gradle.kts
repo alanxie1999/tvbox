@@ -52,8 +52,8 @@ android {
         applicationId = "com.tvbox.app"
         minSdk = 28
         targetSdk = 36
-        versionCode = 10510
-        versionName = "1.5.10"
+        versionCode = 10511
+        versionName = "1.5.11"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField(
             "String",
@@ -68,14 +68,14 @@ android {
         create("tv") {
             dimension = "device"
             applicationId = "com.tvbox.app"
-            versionCode = 10510
-            versionName = "1.5.10"
+            versionCode = 10511
+            versionName = "1.5.11"
         }
         create("mobile") {
             dimension = "device"
             applicationId = "com.tvbox.mobile"
-            versionCode = 10001
-            versionName = "1.0.1"
+            versionCode = 10002
+            versionName = "1.0.2"
             buildConfigField(
                 "String",
                 "UPDATE_MANIFEST_URL",

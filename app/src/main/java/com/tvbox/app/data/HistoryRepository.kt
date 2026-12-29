@@ -2,6 +2,7 @@ package com.tvbox.app.data
 
 import android.content.Context
 import com.tvbox.app.domain.WatchHistoryItem
+import com.tvbox.app.domain.isBlockedCategoryName
 import com.tvbox.app.domain.isBlockedContent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,6 +72,7 @@ class SharedHistoryRepository(context: Context) : HistoryRepository {
             json.decodeFromString<List<WatchHistoryItem>>(raw)
         }.getOrDefault(emptyList())
             .filterNot {
+                isBlockedCategoryName(it.typeName) ||
                 isBlockedContent(
                     it.movieName,
                     it.typeName,

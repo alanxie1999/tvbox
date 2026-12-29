@@ -5,6 +5,7 @@ import com.tvbox.app.domain.Category
 import com.tvbox.app.domain.Movie
 import com.tvbox.app.domain.PagedMovies
 import com.tvbox.app.domain.cleanHtml
+import com.tvbox.app.domain.isBlockedCategoryName
 import com.tvbox.app.domain.isBlockedContent
 import com.tvbox.app.domain.metadataTokens
 import com.tvbox.app.domain.parsePlaySources
@@ -33,7 +34,7 @@ data class MacCmsResponse(
             categories.forEach { category ->
                 if (
                     category.typeId > 0 &&
-                    (isBlockedContent(cleanHtml(category.typeName)) || category.typePid in blockedCategoryIds)
+                    ((isBlockedCategoryName(cleanHtml(category.typeName)) || isBlockedContent(cleanHtml(category.typeName))) || category.typePid in blockedCategoryIds)
                 ) {
                     addedBlockedCategory = blockedCategoryIds.add(category.typeId) || addedBlockedCategory
                 }
@@ -64,7 +65,7 @@ data class CategoryDto(
         if (typeId <= 0 || typeName.isBlank()) return null
         if (typeId in hiddenCategoryIds) return null
         val name = cleanHtml(typeName)
-        if (isBlockedContent(name)) return null
+        if (isBlockedCategoryName(name) || isBlockedContent(name)) return null
         return Category(id = typeId, parentId = typePid.coerceAtLeast(0), name = name)
     }
 }
@@ -112,6 +113,7 @@ data class VodDto(
 ) {
     fun toDomainOrNull(apiLine: ApiLine): Movie? {
         if (vodId <= 0 || vodName.isBlank()) return null
+        if (isBlockedCategoryName(typeName, vodClass)) return null
         if (
             isBlockedContent(
                 vodName,
