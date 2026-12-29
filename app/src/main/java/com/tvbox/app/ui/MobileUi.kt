@@ -41,6 +41,20 @@ internal fun TvBoxUiState.browseOrientation(): Int? = when {
     else -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
 }
 
+/**
+ * Orientation before settings load. The flavor default wins over hardware
+ * detection, mirroring resolveDeviceMode: many TV boxes do not report a
+ * television uiMode/leanback, so seeding from detection alone set the TV
+ * build to portrait on launch (overriding the manifest landscape lock)
+ * until settings loaded and flipped it back to landscape.
+ */
+internal fun seedBrowseOrientation(flavorDefault: DeviceMode?, detected: DeviceMode): Int =
+    if ((flavorDefault ?: detected) == DeviceMode.Mobile) {
+        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    } else {
+        ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+    }
+
 internal enum class MobileDestination(val label: String, val icon: String) {
     Home("首页", "M3 10l9-7 9 7v11h-6v-6H9v6H3Z"),
     Search("搜索", "M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM15.5 15.5l4.5 4.5"),

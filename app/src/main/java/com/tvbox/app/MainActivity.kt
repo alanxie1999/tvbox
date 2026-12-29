@@ -55,8 +55,8 @@ import com.tvbox.app.ui.TvScreen
 import com.tvbox.app.ui.searchModeForKey
 import com.tvbox.app.ui.SearchMenuShortcut
 import com.tvbox.app.ui.browseOrientation
+import com.tvbox.app.ui.seedBrowseOrientation
 import com.tvbox.app.ui.useMobileLayout
-import android.content.pm.ActivityInfo
 import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.TvTheme
 import com.tvbox.app.domain.detectDeviceMode
@@ -120,15 +120,16 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val state = viewModel.state.collectAsStateWithLifecycle().value
-            // Seed orientation from hardware until settings load, so a phone
-            // never flashes the TV landscape layout on first launch.
-            val detectedOrientation = if (detectDeviceMode() == DeviceMode.Mobile) {
-                ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            }
+            // Seed orientation from the flavor default until settings load
+            // (hardware detection only as fallback), so the TV build starts
+            // landscape even on boxes that do not report a television uiMode
+            // and a phone never flashes the TV landscape layout.
+            val seedOrientation = seedBrowseOrientation(
+                flavorDefault = DeviceMode.fromStorageKeyOrNull(BuildConfig.DEFAULT_DEVICE_MODE),
+                detected = detectDeviceMode(),
+            )
             val orientation = state.browseOrientation()
-                ?: detectedOrientation.takeUnless { state.appSettingsLoaded }
+                ?: seedOrientation.takeUnless { state.appSettingsLoaded }
             LaunchedEffect(orientation) {
                 if (orientation != null && requestedOrientation != orientation) requestedOrientation = orientation
             }

@@ -39,7 +39,7 @@ class MobileUiTest {
     }
 
     @Test fun portraitBrowseDoesNotTakeOverTheExistingPlayerOrientationPolicies() {
-        // Before settings load, orientation is seeded from hardware detection.
+        // Before settings load, orientation is seeded from the flavor default.
         assertNull(tv.copy(appSettingsLoaded = false).browseOrientation())
         assertNull(phone.copy(appSettingsLoaded = false).browseOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, tv.browseOrientation())
@@ -51,6 +51,27 @@ class MobileUiTest {
         assertNull(tv.copy(screen = TvScreen.PlatformLive, platformLiveDestination = PlatformLiveDestination.Player).browseOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, phone.copy(screen = TvScreen.PlatformLive).browseOrientation())
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, tv.copy(screen = TvScreen.PlatformLive).browseOrientation())
+    }
+
+    @Test fun seedOrientationPrefersFlavorDefaultOverHardwareDetection() {
+        // TV box that does not report television uiMode: still landscape.
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            seedBrowseOrientation(DeviceMode.Television, DeviceMode.Mobile),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            seedBrowseOrientation(DeviceMode.Mobile, DeviceMode.Television),
+        )
+        // No flavor default: fall back to hardware detection.
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            seedBrowseOrientation(null, DeviceMode.Mobile),
+        )
+        assertEquals(
+            ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
+            seedBrowseOrientation(null, DeviceMode.Television),
+        )
     }
 
     @Test fun typicalPhonesShowThreePostersAndNarrowWindowsShowTwo() {
