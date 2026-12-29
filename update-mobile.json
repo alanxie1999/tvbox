@@ -1,11 +1,11 @@
 ﻿{
-  "versionCode": 10000,
-  "versionName": "1.0.0",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.0/TVBox-Mobile-v1.0.0.apk",
-  "apkSha256": "4611c657cd1761675b9bbc80198196c6c05f558668a7205f2c0483bb330e6f12",
-  "apkSize": 6035928,
+  "versionCode": 10001,
+  "versionName": "1.0.1",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.1/TVBox-Mobile-v1.0.1.apk",
+  "apkSha256": "be82e739ae450e1566d73f4db686a629541955cd161bdfc2d113bcd99aa21b26",
+  "apkSize": 6019544,
   "force": false,
   "changelog": [
-    "安卓手机版首版：竖屏触控布局；影视源与电视源更新与 TV 版一致；应用名 TVBox Mobile。"
+    "界面与设置优化，稳定性改进。"
   ]
 }

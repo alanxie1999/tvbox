@@ -1,11 +1,11 @@
 ﻿{
-  "versionCode": 10508,
-  "versionName": "1.5.8",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.8/TVBox-v1.5.8.apk",
-  "apkSha256": "1adfaa95373ad4b9d79f0241bc4fe4a889aa27eba8f430aa5de2fe9246ad2dfd",
-  "apkSize": 6035920,
+  "versionCode": 10509,
+  "versionName": "1.5.9",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.9/TVBox-v1.5.9.apk",
+  "apkSha256": "a8d3768de64a3375d3b3706ce70980e7074a119dcadd59376a6f527cc86dfff7",
+  "apkSize": 6019536,
   "force": false,
   "changelog": [
-    "电视源改为地址更新（默认 tv.tvv.ddns.ge，立即更新按钮与状态显示）；影视源默认地址改为 mv.tvv.ddns.ge；应用名改为 TVBox TV。"
+    "界面与设置优化，稳定性改进。"
   ]
 }
