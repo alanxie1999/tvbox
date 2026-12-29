@@ -34,10 +34,15 @@ class DeviceModeResolutionTest {
             DeviceMode.Mobile,
             resolveDeviceMode("tv", false, DeviceMode.Television, flavorDefault = DeviceMode.Mobile),
         )
-        // TV flavor keeps hardware detection.
+        // TV flavor defaults to Television even when the box does not report
+        // a television uiMode/leanback feature (detected as Mobile).
         assertEquals(
-            DeviceMode.Mobile,
+            DeviceMode.Television,
             resolveDeviceMode(null, false, DeviceMode.Mobile, flavorDefault = DeviceMode.Television),
+        )
+        assertEquals(
+            DeviceMode.Television,
+            resolveDeviceMode("mobile", false, DeviceMode.Mobile, flavorDefault = DeviceMode.Television),
         )
         assertEquals(
             DeviceMode.Television,

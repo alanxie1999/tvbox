@@ -93,9 +93,12 @@ enum class DeviceMode(val storageKey: String, val displayName: String, val descr
 }
 
 /**
- * Initial device mode: an explicit user choice always wins. Otherwise the mobile
- * flavor defaults to [DeviceMode.Mobile], and other builds follow [detected]
- * (phone/tablet -> Mobile, television -> Television). Legacy installs that stored
+ * Initial device mode: an explicit user choice always wins. Otherwise the flavor
+ * default wins (tv flavor -> [DeviceMode.Television], mobile flavor ->
+ * [DeviceMode.Mobile]): many TV boxes do not report a television uiMode or
+ * leanback feature, so trusting [detected] alone made the TV build fall back to
+ * the mobile layout. [detected] is only used when a build has no flavor default.
+ * Legacy installs that stored
  * a mode without the user-set flag are treated as unset, so a phone that silently
  * persisted the old Television default migrates to Mobile on upgrade.
  */
@@ -106,7 +109,7 @@ fun resolveDeviceMode(
     flavorDefault: DeviceMode? = null,
 ): DeviceMode {
     if (userSet) DeviceMode.fromStorageKeyOrNull(storedKey)?.let { return it }
-    if (flavorDefault == DeviceMode.Mobile) return DeviceMode.Mobile
+    if (flavorDefault != null) return flavorDefault
     return detected
 }
 

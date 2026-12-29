@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- TV flavor: lock landscape like upstream ZxxXinI/tvbox. The shared
+             manifest leaves orientation free for the mobile flavor. -->
+        <activity
+            android:name=".MainActivity"
+            android:resizeableActivity="false"
+            android:screenOrientation="landscape" />
+    </application>
+</manifest>
