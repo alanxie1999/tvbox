@@ -387,11 +387,6 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     enabled = state.appSettingsLoaded && settings.useDefaultVideoSources,
                 )
                 SettingsDivider()
-                SettingsRow(
-                    "影视源更新地址", settings.videoSourceUpdateUrl,
-                    enabled = state.appSettingsLoaded, valueMaxLines = 2,
-                ) { editor = SettingsEditor.VideoSourceUpdateUrl }
-                SettingsDivider()
                 val sourceUpdate = state.videoSourceUpdate
                 SettingsRow(
                     "立即更新影视源",
@@ -421,11 +416,6 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     "使用 TVBox 默认源", settings.tvSources.useDefaultSources, actions::setDefaultTvSources,
                     modifier = contentEntry,
                 )
-                SettingsDivider()
-                SettingsRow(
-                    "电视源更新地址", settings.tvSources.updateUrl,
-                    enabled = state.appSettingsLoaded, valueMaxLines = 2,
-                ) { editor = SettingsEditor.LiveSourceUpdateUrl }
                 SettingsDivider()
                 val liveUpdate = state.liveSourceUpdate
                 SettingsRow(

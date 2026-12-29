@@ -4017,7 +4017,7 @@ private fun customVideoApiLineId(baseUrl: String): String {
     return "custom_" + Integer.toUnsignedString(baseUrl.lowercase().hashCode(), 36)
 }
 
-private const val NO_VIDEO_SOURCES = "没有启用的影视源，请前往「设置 → 视频接口」添加接口或开启默认影视源"
+private const val NO_VIDEO_SOURCES = "没有启用的影视源，请前往「设置 → 影视源」添加接口或开启默认影视源"
 private const val PLATFORM_LIVE_SEARCH_PAGES_PER_BATCH = 5
 
 private class DefaultAppUpdateRepositoryPlaceholder : AppUpdateRepository {
