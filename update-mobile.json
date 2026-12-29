@@ -1,8 +1,8 @@
 ﻿{
-  "versionCode": 10002,
-  "versionName": "1.0.2",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.2/TVBox-Mobile-v1.0.2.apk",
-  "apkSha256": "6ee495bdfea904b24c8489a3a8b3c65321c6e684e7b49a345eef3cd732a8a1f5",
+  "versionCode": 10003,
+  "versionName": "1.0.3",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.3/TVBox-Mobile-v1.0.3.apk",
+  "apkSha256": "dbdf41f5ffb543247b785a0584b3d059b3e8ec7e78be81ecf08020343236f3bb",
   "apkSize": 6035928,
   "force": false,
   "changelog": [
