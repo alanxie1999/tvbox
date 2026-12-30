@@ -61,13 +61,13 @@ class HlsMidrollTest {
 
         val misplaced = vod(
             parts("episode", 1) + "\n# ppvod-ad-injected v1\n" + parts("more", 1),
-            parts("/ad/clip", 3),
+            parts("clip", 3),
             parts("resume", 2),
         )
         assertFalse(HlsMidroll.candidates(base, misplaced).single().confirmedByPlaylist)
     }
 
-    @Test fun sameDirectoryNeedsStableEncodingAndReturningPts() {
+    @Test fun sameDirectoryProbeNeedsStableProgrammeAndForeignSignal() {
         val candidate = HlsMidroll.candidates(base, vod(parts("before", 2), parts("break", 2), parts("after", 2))).single()
         assertFalse(candidate.confirmedByPlaylist)
         val headers = mapOf(
@@ -79,16 +79,76 @@ class HlsMidrollTest {
         assertTrue(candidate.confirmsWith { headers[it.uri.path.substringAfterLast('/')] })
         val legitimateChange = headers + ("after0.ts" to HlsVideoHeader(10_080_000L, "main", "p"))
         assertFalse(candidate.confirmsWith { legitimateChange[it.uri.path.substringAfterLast('/')] })
-        val noReverseJump = headers + ("break0.ts" to HlsVideoHeader(9_360_000L, "insert", "p"))
-        assertFalse(candidate.confirmsWith { noReverseJump[it.uri.path.substringAfterLast('/')] })
+        // Encoding differs but PTS does not reset: still foreign, programme resumes seamlessly.
+        val noReverseJump = headers + mapOf(
+            "break0.ts" to HlsVideoHeader(9_360_000L, "insert", "p"),
+            "break1.ts" to HlsVideoHeader(9_720_000L, "insert", "p"),
+        )
+        assertTrue(candidate.confirmsWith { noReverseJump[it.uri.path.substringAfterLast('/')] })
+        // Same encoding as programme but PTS restarts near zero: also foreign.
+        val ptsResetOnly = headers + mapOf(
+            "break0.ts" to HlsVideoHeader(133_200L, "main", "p"),
+            "break1.ts" to HlsVideoHeader(493_200L, "main", "p"),
+        )
+        assertTrue(candidate.confirmsWith { ptsResetOnly[it.uri.path.substringAfterLast('/')] })
+        // Neither signal: looks like ordinary programme segments, do not skip.
+        val neitherSignal = headers + mapOf(
+            "break0.ts" to HlsVideoHeader(9_360_000L, "main", "p"),
+            "break1.ts" to HlsVideoHeader(9_720_000L, "main", "p"),
+        )
+        assertFalse(candidate.confirmsWith { neitherSignal[it.uri.path.substringAfterLast('/')] })
     }
 
-    @Test fun repeatingSeparateDirectoryAloneDoesNotConfirmAnUnmarkedGroup() {
-        val clip = parts("/extras/clip", 3)
+    @Test fun repeatingGroupConfirmsEvenInProgrammeDirectory() {
+        val clip = parts("clip", 3)
         val playlist = vod(parts("main", 2), clip, parts("other", 2), clip, parts("finish", 2))
         val candidates = HlsMidroll.candidates(base, playlist)
-        assertEquals(3, candidates.size)
-        assertTrue(candidates.none { it.confirmedByPlaylist })
+        assertEquals(listOf(8_000L, 28_000L), candidates.filter { it.confirmedByPlaylist }.map { it.startMs })
+        // The programme group between the two repeats is not confirmed.
+        assertFalse(candidates.single { it.startMs == 20_000L }.confirmedByPlaylist)
+    }
+
+    @Test fun separateDirectoryGroupConfirmsWithoutMarkerOrRepeat() {
+        val playlist = vod(parts("main", 2), parts("/advert/clip", 3), parts("finish", 2))
+        assertTrue(HlsMidroll.candidates(base, playlist).single().confirmedByPlaylist)
+        // Neighbours in different directories, group in a third: still inserted.
+        val thirdDirectory = vod(parts("/a/main", 2), parts("/advert/clip", 3), parts("/b/finish", 2))
+        assertTrue(HlsMidroll.candidates(base, thirdDirectory).single().confirmedByPlaylist)
+        // Group sharing the preceding programme directory is not confirmed by directory.
+        val sharedDirectory = vod(parts("/a/main", 2), parts("/a/clip", 3), parts("/b/finish", 2))
+        assertFalse(HlsMidroll.candidates(base, sharedDirectory).single().confirmedByPlaylist)
+        // Group segments scattered across directories are not confirmed by directory.
+        val scattered = vod(
+            parts("main", 2),
+            parts("/x/clip", 2) + "\n" + parts("/y/clip", 1),
+            parts("finish", 2),
+        )
+        assertFalse(HlsMidroll.candidates(base, scattered).single().confirmedByPlaylist)
+    }
+
+    @Test fun encryptedConfirmedGroupIsKeptAndSkipped() {
+        val playlist = vod(
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("main", 2),
+            parts("/advert/clip", 3),
+            parts("finish", 2),
+        )
+        val candidate = HlsMidroll.candidates(base, playlist).single()
+        assertTrue(candidate.confirmedByPlaylist)
+        val playback = HlsMidrollSession(OkHttpClient())
+        playback.observe(base, playlist.toByteArray(), 28_000_000L)
+        assertEquals(20_000L, playback.skipTarget(9_000L, 28_000L, 1_000L))
+    }
+
+    @Test fun headTailAndOutOfRangeGroupsAreNotCandidates() {
+        val clip = parts("/advert/clip", 3)
+        // Repeated clip at head and tail only: no mid-programme candidate is confirmed.
+        val headTail = vod(clip, parts("main", 2), parts("other", 2), clip)
+        assertTrue(HlsMidroll.candidates(base, headTail).none { it.confirmedByPlaylist })
+        // Too long (40s), too short (4s, one segment), too many segments (13 x 2s).
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 10), parts("finish", 2))).isEmpty())
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 1), parts("finish", 2))).isEmpty())
+        val many = (0 until 13).joinToString("\n") { "#EXTINF:2,\n/advert/clip$it.ts" }
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), many, parts("finish", 2))).isEmpty())
     }
 
     @Test fun verifiedAiqiyiClipNeedsExactOrderedSegmentsAndAnIsolatedGroup() {
@@ -105,10 +165,10 @@ class HlsMidrollTest {
         assertTrue(candidate.confirmedByPlaylist)
         assertEquals(25_567L, candidate.endMs)
 
+        // A changed duration no longer matches the fingerprint, but the group is still
+        // served from its own directory, so directory separation confirms it.
         val changed = whole.replace("#EXTINF:1.566667,", "#EXTINF:1.600000,")
-        assertFalse(HlsMidroll.candidates(source, changed).single().confirmedByPlaylist)
-        val split = vod(before, segments.take(2).joinToString("\n"), segments.drop(2).joinToString("\n"), after)
-        assertTrue(HlsMidroll.candidates(source, split).none { it.confirmedByPlaylist })
+        assertTrue(HlsMidroll.candidates(source, changed).single().confirmedByPlaylist)
     }
 
     @Test fun groupSplitAcrossDiscontinuitiesCannotConfirmEitherHalf() {

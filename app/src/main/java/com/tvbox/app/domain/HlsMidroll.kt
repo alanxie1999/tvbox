@@ -31,9 +31,11 @@ internal data class MidrollCandidate(
         if (!beforeHeader.follows(afterHeader, before.durationUs)) return false
         val first = header(segments.first()) ?: return false
         val firstPts = first.pts90k
-        if (first.sameEncoding(beforeHeader) || firstPts > 900_000 || beforeHeader.pts90k - firstPts < 900_000) {
-            return false
-        }
+        // The programme resumes seamlessly after the group, so the group is foreign
+        // content if either its encoding differs or its PTS restarts near zero.
+        val differentEncoding = !first.sameEncoding(beforeHeader)
+        val ptsReset = firstPts <= 900_000 && beforeHeader.pts90k - firstPts >= 900_000
+        if (!differentEncoding && !ptsReset) return false
         var previous = first
         for ((index, segment) in segments.withIndex()) {
             if (index == 0) continue
@@ -134,17 +136,27 @@ internal object HlsMidroll {
             if (group.segments.size !in 2..12 || group.endUs - group.startUs !in MIN_AD_US..MAX_AD_US) {
                 return@mapIndexedNotNull null
             }
-            val mainDirectory = before.uri.directory()
-            val separateDirectory = group.segments.first().uri.directory().let { directory ->
-                directory != mainDirectory && after.uri.directory() == mainDirectory &&
-                    group.segments.all { it.uri.directory() == directory }
+            // A whole segment group never repeats verbatim inside one programme, and a
+            // short mid-programme group served entirely from a directory (or host) that
+            // neither neighbour uses is an inserted clip. Either signal confirms alone.
+            val repeatedGroup = (repeated[group.segments.map { it.uri }] ?: 0) > 1
+            val neighbourDirectories = setOf(before.uri.directory(), after.uri.directory())
+            val groupDirectories = group.segments.map { it.uri.directory() }.toSet()
+            // Guard against confirming a short programme chunk sandwiched between two
+            // inserted clips: its directory is the programme's own (seen at the playlist
+            // head/tail), and repeated neighbours are insertions, not programme.
+            val programmeDirectories = setOf(
+                groups.first().segments.first().uri.directory(),
+                groups.last().segments.last().uri.directory(),
+            )
+            val neighboursRepeated = listOf(index - 1, index + 1).all { neighbour ->
+                (repeated[groups[neighbour].segments.map { it.uri }] ?: 0) > 1
             }
-            val repeatedClearGroup = before.encrypted && after.encrypted && group.segments.none { it.encrypted } &&
-                (repeated[group.segments.map { it.uri }] ?: 0) > 1
-            val confirmedByPlaylist = separateDirectory && (
-                group.explicitlyMarked || repeatedClearGroup ||
-                    (group.segments.none { it.encrypted } && group.segments.clipFingerprint() in verifiedClips)
-                )
+            val separateDirectory = groupDirectories.size == 1 && !neighboursRepeated &&
+                groupDirectories.single() !in neighbourDirectories &&
+                groupDirectories.single() !in programmeDirectories
+            val confirmedByPlaylist = repeatedGroup || separateDirectory || group.explicitlyMarked ||
+                (group.segments.none { it.encrypted } && group.segments.clipFingerprint() in verifiedClips)
             if (!confirmedByPlaylist && (before.encrypted || after.encrypted || group.segments.any { it.encrypted })) {
                 return@mapIndexedNotNull null
             }

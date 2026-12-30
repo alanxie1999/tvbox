@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -58,6 +59,7 @@ internal class SettingsWorkspaceFocus {
 
 internal val LocalSettingsPanelCompact = compositionLocalOf<Boolean?> { null }
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 internal fun SettingsWorkspace(
     category: SettingsCategory,
@@ -65,7 +67,7 @@ internal fun SettingsWorkspace(
     advancedPlayback: Boolean,
     focus: SettingsWorkspaceFocus,
     showKeyHints: Boolean,
-    onCategory: (SettingsCategory) -> Unit,
+    onCategory: (SettingsCategory, Boolean) -> Unit,
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -135,19 +137,23 @@ internal fun SettingsWorkspace(
                                         ?: FocusRequester.Cancel
                                     right = focus.content
                                 },
-                                onSelect = { onCategory(item) },
-                                onEnter = { focus.content.requestFocus() },
+                                onSelect = { fromFocus -> onCategory(item, fromFocus) },
+                                onEnter = { runCatching { focus.content.requestFocus() } },
                             )
                         }
                     }
                 }
                 SettingsPanel(Modifier.weight(1f).fillMaxHeight()) {
-                    key(category, advancedPlayback) {
+                    key(category) {
                         Column(
                             Modifier.fillMaxSize()
+                                // Keep remote focus inside the content panel; leaving to the
+                                // category rail is handled by the Left key below, and the
+                                // Back button must never receive focus by eviction.
+                                .focusGroup().focusProperties { onExit = { cancelFocusChange() } }
                                 .onPreviewKeyEvent { event ->
                                     if (event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
-                                    if (event.type == KeyEventType.KeyDown) focus.category(category).requestFocus()
+                                    if (event.type == KeyEventType.KeyDown) runCatching { focus.category(category).requestFocus() }
                                     true
                                 }
                                 .verticalScroll(rememberScrollState())
@@ -194,7 +200,7 @@ private fun SettingsCategoryRow(
     selected: Boolean,
     compact: Boolean,
     modifier: Modifier,
-    onSelect: () -> Unit,
+    onSelect: (Boolean) -> Unit,
     onEnter: () -> Unit,
 ) {
     val shape = RoundedCornerShape(10.dp)
@@ -206,10 +212,10 @@ private fun SettingsCategoryRow(
             .border(2.dp, if (focused) TvColors.Accent else Color.Transparent, shape)
             .onFocusChanged {
                 focused = it.isFocused
-                if (it.isFocused) onSelect()
+                if (it.isFocused) onSelect(true)
             }
             .selectable(selected = selected, role = Role.Tab) {
-                onSelect()
+                onSelect(false)
                 if (focused) onEnter()
             },
     ) {

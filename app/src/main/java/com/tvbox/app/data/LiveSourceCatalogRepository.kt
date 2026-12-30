@@ -26,7 +26,7 @@ internal fun decodeLiveSourceCatalog(raw: String): List<LiveChannel> {
     require(raw.length <= MAX_LIVE_RESPONSE_BYTES) { "电视源清单过大" }
     return try {
         parseCustomTvChannels(raw)
-    } catch (error: IOException) {
+    } catch (error: Exception) {
         throw IOException("电视源解析失败：${error.message}")
     }
 }

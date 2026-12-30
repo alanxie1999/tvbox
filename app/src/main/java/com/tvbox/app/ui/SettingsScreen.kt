@@ -89,6 +89,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
     }
     var advancedWasOpen by remember { mutableStateOf(false) }
     LaunchedEffect(category, advancedPlayback) {
+        if (mobile) return@LaunchedEffect
         if (advancedPlayback) {
             advancedWasOpen = true
             workspaceFocus.content.requestPlayerControlFocus()
@@ -391,9 +392,8 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                 SettingsRow(
                     "立即更新影视源",
                     if (sourceUpdate.updating) "更新中…" else "立即检查",
-                    enabled = state.appSettingsLoaded && settings.useDefaultVideoSources &&
-                        !sourceUpdate.updating,
-                ) { actions.refreshVideoSourcesNow() }
+                    enabled = state.appSettingsLoaded && settings.useDefaultVideoSources,
+                ) { if (!sourceUpdate.updating) actions.refreshVideoSourcesNow() }
                 Text(
                     sourceUpdateStatusText(sourceUpdate, "个源"),
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -421,9 +421,8 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                 SettingsRow(
                     "立即更新电视源",
                     if (liveUpdate.updating) "更新中…" else "立即检查",
-                    enabled = state.appSettingsLoaded && settings.tvSources.useDefaultSources &&
-                        !liveUpdate.updating,
-                ) { actions.refreshLiveSourcesNow() }
+                    enabled = state.appSettingsLoaded && settings.tvSources.useDefaultSources,
+                ) { if (!liveUpdate.updating) actions.refreshLiveSourcesNow() }
                 Text(
                     sourceUpdateStatusText(liveUpdate, "个频道"),
                     Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -485,8 +484,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     SettingsDivider()
                     SettingsRow(
                         "立即检查更新", if (state.updateChecking) "检查中" else "v${BuildConfig.VERSION_NAME}",
-                        enabled = !state.updateChecking,
-                    ) { actions.checkForAppUpdate(showError = true) }
+                    ) { if (!state.updateChecking) actions.checkForAppUpdate(showError = true) }
                     state.updateError?.let {
                         Text(
                             it,
@@ -527,8 +525,17 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
         advancedPlayback = advancedPlayback,
         focus = workspaceFocus,
         showKeyHints = state.appSettingsLoaded && settings.showShortcutKeyHints,
-        onCategory = { next ->
-            if (next != category) {
+        onCategory = { next, fromFocus ->
+            // Remote focus can be evicted to the first rail item when the focused
+            // content row is removed or disabled (opening advanced playback, manual
+            // source update). That jump must not reset the category: focus-driven
+            // selection only moves one step at a time, and the advanced subpage
+            // keeps the Playback category until Back. Clicks may jump directly.
+            val focusJump = fromFocus && (
+                (advancedPlayback && next != SettingsCategory.Playback) ||
+                    kotlin.math.abs(next.ordinal - category.ordinal) > 1
+                )
+            if (!focusJump && next != category) {
                 category = next
                 advancedPlayback = false
             }
@@ -787,10 +794,12 @@ private fun SourceUpdateUrlDialog(
 /** Status line under the manual update row: last successful check time, count and latest result. */
 private fun sourceUpdateStatusText(status: VideoSourceUpdateUiState, countUnit: String): String {
     val checked = status.lastCheckedAtMs?.let { ms ->
-        val time = java.time.Instant.ofEpochMilli(ms)
-            .atZone(java.time.ZoneId.systemDefault())
-            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-        "上次检查：$time"
+        runCatching {
+            val time = java.time.Instant.ofEpochMilli(ms)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+            "上次检查：$time"
+        }.getOrNull()
     } ?: "尚未检查"
     val count = status.sourceCount?.let { " · $it $countUnit" }.orEmpty()
     val message = status.message?.let { " · $it" }.orEmpty()

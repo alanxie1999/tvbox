@@ -412,12 +412,15 @@ class TvBoxViewModel(
         viewModelScope.launch {
             val settings = runCatching { appSettingsRepository.getSettings() }
                 .getOrDefault(AppSettings())
-            videoSourceCatalogRepository?.loadCachedSources(settings.videoSourceUpdateUrl)
-                ?.let(repository::replaceDefaultApiLines)
-            val cachedSourceStatus = videoSourceCatalogRepository
-                ?.loadCachedStatus(settings.videoSourceUpdateUrl)
-            val cachedLiveStatus = liveSourceCatalogRepository
-                ?.loadCachedStatus(settings.tvSources.updateUrl)
+            runCatching {
+                videoSourceCatalogRepository?.loadCachedSources(settings.videoSourceUpdateUrl)
+            }.getOrNull()?.let(repository::replaceDefaultApiLines)
+            val cachedSourceStatus = runCatching {
+                videoSourceCatalogRepository?.loadCachedStatus(settings.videoSourceUpdateUrl)
+            }.getOrNull()
+            val cachedLiveStatus = runCatching {
+                liveSourceCatalogRepository?.loadCachedStatus(settings.tvSources.updateUrl)
+            }.getOrNull()
             repository.updateCustomApiLines(settings.customVideoApiLines.toApiLines())
             repository.setDefaultApiLinesEnabled(settings.useDefaultVideoSources)
             val availableApiLines = repository.apiLines
@@ -515,7 +518,7 @@ class TvBoxViewModel(
                     it.copy(liveSourceUpdate = it.liveSourceUpdate.copy(updating = false))
                 }
                 throw cancelled
-            } catch (failure: Exception) {
+            } catch (failure: Throwable) {
                 // Failure keeps the cached/fallback channel list; the status line reports it.
                 updateLiveSourceStatus(
                     _state.value.liveSourceUpdate.lastCheckedAtMs,
@@ -621,7 +624,7 @@ class TvBoxViewModel(
                     it.copy(videoSourceUpdate = it.videoSourceUpdate.copy(updating = false))
                 }
                 throw cancelled
-            } catch (failure: Exception) {
+            } catch (failure: Throwable) {
                 // A network or verification failure leaves the active list intact; the
                 // status line reports it instead of failing silently.
                 updateVideoSourceStatus(
@@ -653,7 +656,7 @@ class TvBoxViewModel(
         }
     }
 
-    private fun videoSourceUpdateFailureText(failure: Exception): String {
+    private fun videoSourceUpdateFailureText(failure: Throwable): String {
         val detail = failure.message.orEmpty()
         return when {
             detail.contains("HTTP", ignoreCase = true) -> "服务器返回异常（$detail）"
@@ -1507,13 +1510,17 @@ class TvBoxViewModel(
     }
 
     fun updateStartupUpdateCheck(enabled: Boolean) {
-        val settings = _state.value.appSettings.copy(checkUpdatesOnStartup = enabled)
+        val current = _state.value
+        if (!current.appSettingsLoaded || current.appSettings.checkUpdatesOnStartup == enabled) return
+        val settings = current.appSettings.copy(checkUpdatesOnStartup = enabled)
         saveSettings(settings)
         _state.update { it.copy(appSettings = settings) }
     }
 
     fun updatePlaybackAgentAutoSwitch(enabled: Boolean) {
-        val settings = _state.value.appSettings.copy(playbackAgentAutoSwitchEnabled = enabled)
+        val current = _state.value
+        if (!current.appSettingsLoaded || current.appSettings.playbackAgentAutoSwitchEnabled == enabled) return
+        val settings = current.appSettings.copy(playbackAgentAutoSwitchEnabled = enabled)
         saveSettings(settings)
         _state.update { it.copy(appSettings = settings) }
     }
@@ -1525,7 +1532,9 @@ class TvBoxViewModel(
     }
 
     fun updateExperimentalAdSkip(enabled: Boolean) {
-        val settings = _state.value.appSettings.copy(experimentalAdSkipEnabled = enabled)
+        val current = _state.value
+        if (!current.appSettingsLoaded || current.appSettings.experimentalAdSkipEnabled == enabled) return
+        val settings = current.appSettings.copy(experimentalAdSkipEnabled = enabled)
         saveSettings(settings)
         _state.update { it.copy(appSettings = settings) }
     }

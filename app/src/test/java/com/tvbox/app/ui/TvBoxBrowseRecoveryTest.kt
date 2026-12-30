@@ -23,7 +23,13 @@ import com.tvbox.app.data.PlatformLiveFavoritesRepository
 import com.tvbox.app.data.PlatformLiveRepository
 import com.tvbox.app.data.PlatformLiveRoomsPage
 import com.tvbox.app.data.TitleSuggestionRepository
+import com.tvbox.app.data.LiveSourceCatalogRepository
+import com.tvbox.app.data.LiveSourceCacheStatus
+import com.tvbox.app.data.LiveSourceRefreshResult
 import com.tvbox.app.data.PhoneSearchMode
+import com.tvbox.app.data.VideoSourceCacheStatus
+import com.tvbox.app.data.VideoSourceCatalogRepository
+import com.tvbox.app.data.VideoSourceRefreshResult
 import com.tvbox.app.domain.ApiLine
 import com.tvbox.app.domain.AppSettings
 import com.tvbox.app.domain.AiModelConfig
@@ -1454,6 +1460,38 @@ class TvBoxBrowseRecoveryTest {
         }
     }
 
+    @Test
+    fun manualSourceUpdateFailureOnlyReportsStatusAndAdSkipSwitchSaves() = runBlocking {
+        val settings = Settings(AppSettings(homeSourcePromptHandled = true))
+        val videoCatalog = object : VideoSourceCatalogRepository {
+            override suspend fun loadCachedSources(updateUrl: String): List<ApiLine>? = null
+            override suspend fun loadCachedStatus(updateUrl: String): VideoSourceCacheStatus? = null
+            override suspend fun refreshSources(updateUrl: String, forceRefresh: Boolean): VideoSourceRefreshResult =
+                throw AssertionError("boom")
+        }
+        val liveCatalog = object : LiveSourceCatalogRepository {
+            override suspend fun loadCachedChannels(updateUrl: String): List<LiveChannel>? = null
+            override suspend fun loadCachedStatus(updateUrl: String): LiveSourceCacheStatus? = null
+            override suspend fun refreshChannels(updateUrl: String, forceRefresh: Boolean): LiveSourceRefreshResult =
+                throw AssertionError("boom")
+        }
+        withViewModel(settings = settings, videoCatalog = videoCatalog, liveCatalog = liveCatalog) { vm ->
+            vm.openSettings()
+            vm.await { it.appSettingsLoaded && !it.videoSourceUpdate.updating && !it.liveSourceUpdate.updating }
+            vm.refreshVideoSourcesNow()
+            val videoFailed = vm.await { !it.videoSourceUpdate.updating && it.videoSourceUpdate.isError }
+            assertEquals(TvScreen.Settings, videoFailed.screen)
+            vm.refreshLiveSourcesNow()
+            val liveFailed = vm.await { !it.liveSourceUpdate.updating && it.liveSourceUpdate.isError }
+            assertEquals(TvScreen.Settings, liveFailed.screen)
+            vm.updateExperimentalAdSkip(false)
+            assertFalse(vm.state.value.appSettings.experimentalAdSkipEnabled)
+            withTimeout(2_000) { while (settings.value.experimentalAdSkipEnabled) delay(10) }
+            vm.updateMp2Audio(false)
+            assertFalse(vm.state.value.appSettings.mp2AudioEnabled)
+        }
+    }
+
     private suspend fun CoroutineScope.withViewModel(
         movies: Movies = Movies(),
         douban: DoubanHotRepository = Douban { _, _ -> throw IOException("Douban unavailable") },
@@ -1464,6 +1502,8 @@ class TvBoxBrowseRecoveryTest {
         ai: AiRecommendationRepository = DefaultAiRecommendationRepository(),
         titleSuggestions: TitleSuggestionRepository = TitleSuggestionRepository { emptyList() },
         localTvFileReader: suspend (String) -> Pair<String, List<LiveChannel>> = { error("Unused test reader") },
+        videoCatalog: VideoSourceCatalogRepository? = null,
+        liveCatalog: LiveSourceCatalogRepository? = null,
         test: suspend (TvBoxViewModel) -> Unit,
     ) {
         val scope = CoroutineScope(coroutineContext + SupervisorJob())
@@ -1476,6 +1516,8 @@ class TvBoxBrowseRecoveryTest {
                 liveLinePreferences = liveLinePreferences,
                 aiRecommendationRepository = ai,
                 appSettingsRepository = settings,
+                videoSourceCatalogRepository = videoCatalog,
+                liveSourceCatalogRepository = liveCatalog,
                 historyRepository = object : HistoryRepository {
                     override suspend fun getHistory() = listOf(history)
                     override suspend fun saveProgress(item: WatchHistoryItem) = listOf(item)
