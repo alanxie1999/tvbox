@@ -1,11 +1,11 @@
-﻿{
-  "versionCode": 10513,
-  "versionName": "1.5.13",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.13/TVBox-v1.5.13.apk",
-  "apkSha256": "16a7bd9c085f928944f0099f540130c99ba79aba81e091e88b3af793394be8c8",
+{
+  "versionCode": 10514,
+  "versionName": "1.5.14",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.14/TVBox-v1.5.14.apk",
+  "apkSha256": "ac9a04f80d38f4a3e6e79c4d72b8ff92b6fb4b9a810a748c283ca9a9dc551316",
   "apkSize": 6035944,
   "force": false,
   "changelog": [
-    "播放体验优化，设置页稳定性改进。"
+    "修复旧版不自动提示新版本，回到前台自动复查更新。"
   ]
 }
