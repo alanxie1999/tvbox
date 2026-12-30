@@ -62,6 +62,8 @@ import com.tvbox.app.domain.DeviceMode
 import com.tvbox.app.domain.AiProviders
 import com.tvbox.app.domain.ApiLine
 import com.tvbox.app.domain.AppUpdate
+import com.tvbox.app.domain.shouldPromptAppUpdate
+import com.tvbox.app.domain.shouldRecheckAppUpdate
 import com.tvbox.app.domain.Category
 import com.tvbox.app.domain.CustomAiConfig
 import com.tvbox.app.domain.CustomVideoApiLine
@@ -389,6 +391,9 @@ class TvBoxViewModel(
     private var aiJob: Job? = null
     private var aiLookupJob: Job? = null
     private var updateJob: Job? = null
+    // Version whose update dialog the user dismissed in this process; automatic
+    // rechecks stay quiet for it, a newer version prompts again.
+    private var dismissedUpdateVersionCode: Long? = null
     private var updateDownloadJob: Job? = null
     private var updateInstallStateJob: Job? = null
     private var settingsWriteJob: Job? = null
@@ -462,7 +467,7 @@ class TvBoxViewModel(
                 startHomeSourceProbe()
             }
             if (settings.checkUpdatesOnStartup) {
-                checkForAppUpdate()
+                checkForAppUpdate(automatic = true)
             }
         }
     }
@@ -1322,12 +1327,34 @@ class TvBoxViewModel(
         }
     }
 
-    fun checkForAppUpdate(showError: Boolean = false) {
+    /**
+     * Return-to-foreground recheck. TV boxes rarely kill the process, so the
+     * startup check alone can miss releases for days; recheck on resume,
+     * throttled by the persisted last-attempt time.
+     */
+    fun onAppForeground() {
+        val current = _state.value
+        if (!current.appSettingsLoaded || !current.appSettings.checkUpdatesOnStartup) return
+        if (current.updateChecking || updateJob?.isActive == true) return
+        viewModelScope.launch {
+            val (lastAttemptAtMs, lastSucceeded) =
+                runCatching { appUpdateRepository.lastUpdateCheckAttempt() }.getOrDefault(0L to false)
+            if (shouldRecheckAppUpdate(System.currentTimeMillis(), lastAttemptAtMs, lastSucceeded)) {
+                checkForAppUpdate(automatic = true)
+            }
+        }
+    }
+
+    fun checkForAppUpdate(showError: Boolean = false, automatic: Boolean = false) {
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             _state.update { it.copy(updateChecking = true, updateError = null) }
+            val attemptAtMs = System.currentTimeMillis()
             runCatching { appUpdateRepository.checkForUpdate(BuildConfig.VERSION_CODE.toLong()) }
                 .onSuccess { update ->
+                    runCatching {
+                        appUpdateRepository.recordUpdateCheckAttempt(attemptAtMs, succeeded = true)
+                    }
                     _state.update {
                         if (update == null) {
                             it.copy(updateChecking = false)
@@ -1336,7 +1363,12 @@ class TvBoxViewModel(
                         } else {
                             it.copy(
                                 availableUpdate = update,
-                                updateDialogVisible = true,
+                                // Automatic rechecks do not re-pop a version the
+                                // user already dismissed in this process; a
+                                // manual check always shows the dialog.
+                                updateDialogVisible = !automatic || shouldPromptAppUpdate(
+                                    update.versionCode, dismissedUpdateVersionCode, update.force,
+                                ),
                                 updateChecking = false,
                                 updateDownloading = false,
                                 updateDownloadProgress = null,
@@ -1347,6 +1379,14 @@ class TvBoxViewModel(
                     }
                 }
                 .onFailure { error ->
+                    if (error is CancellationException) throw error
+                    // Automatic checks fail silently (no error while watching),
+                    // but leave a trace; manual checks surface the error in
+                    // settings via updateError.
+                    android.util.Log.w("TVBoxUpdate", "Update check failed", error)
+                    runCatching {
+                        appUpdateRepository.recordUpdateCheckAttempt(attemptAtMs, succeeded = false)
+                    }
                     _state.update {
                         it.copy(
                             updateChecking = false,
@@ -1359,7 +1399,9 @@ class TvBoxViewModel(
     }
 
     fun dismissUpdateDialog() {
-        if (_state.value.availableUpdate?.force == true) return
+        val update = _state.value.availableUpdate
+        if (update?.force == true) return
+        if (update != null) dismissedUpdateVersionCode = update.versionCode
         _state.update { it.copy(updateDialogVisible = false, updateError = null) }
     }
 

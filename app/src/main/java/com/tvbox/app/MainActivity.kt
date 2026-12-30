@@ -204,6 +204,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.syncVideoSources()
         viewModel.syncLiveSources()
+        // The process often stays resident on TV boxes, so recheck for app
+        // updates on return to foreground (throttled in the ViewModel).
+        viewModel.onAppForeground()
         viewModel.setTvSubscriptionRefreshForeground(true)
     }
 

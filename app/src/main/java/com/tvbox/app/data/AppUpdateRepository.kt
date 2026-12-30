@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
 
 interface AppUpdateRepository {
     suspend fun checkForUpdate(currentVersionCode: Long): AppUpdate?
+    /** Persisted time of the last update-check attempt, 0 when never checked. */
+    suspend fun lastUpdateCheckAttempt(): Pair<Long, Boolean> = 0L to false
+    suspend fun recordUpdateCheckAttempt(atMs: Long, succeeded: Boolean) {}
     suspend fun downloadUpdate(update: AppUpdate, onProgress: (Int) -> Unit): File
     suspend fun pendingDownload(): AppUpdate? = null
     suspend fun shouldAutoInstall(apkPath: String): Boolean = true
@@ -70,6 +73,19 @@ class DefaultAppUpdateRepository(
             )
         }
     }
+
+    override suspend fun lastUpdateCheckAttempt(): Pair<Long, Boolean> = withContext(Dispatchers.IO) {
+        downloadPrefs.getLong(KEY_LAST_CHECK_AT_MS, 0L) to
+            downloadPrefs.getBoolean(KEY_LAST_CHECK_SUCCEEDED, false)
+    }
+
+    override suspend fun recordUpdateCheckAttempt(atMs: Long, succeeded: Boolean) =
+        withContext(Dispatchers.IO) {
+            downloadPrefs.edit()
+                .putLong(KEY_LAST_CHECK_AT_MS, atMs)
+                .putBoolean(KEY_LAST_CHECK_SUCCEEDED, succeeded)
+                .apply()
+        }
 
     override suspend fun pendingDownload(): AppUpdate? = withContext(Dispatchers.IO) {
         val task = readTask() ?: return@withContext null
@@ -285,6 +301,8 @@ private data class UpdateManifestDto(
 // Per-flavor manifest: tv reads update.json, mobile reads update-mobile.json.
 private val UPDATE_MANIFEST_URL: String = BuildConfig.UPDATE_MANIFEST_URL
 private const val USER_AGENT = "TVBox-Android"
+private const val KEY_LAST_CHECK_AT_MS = "last_update_check_at_ms"
+private const val KEY_LAST_CHECK_SUCCEEDED = "last_update_check_succeeded"
 
 @Serializable
 private data class PendingSystemDownload(
