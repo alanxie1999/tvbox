@@ -1,11 +1,11 @@
 {
-  "versionCode": 10517,
-  "versionName": "1.5.17",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.17/TVBox-v1.5.17.apk",
-  "apkSha256": "1fc61b6fffd427c3e4b2f71b6be503e629eadd4c369cb832f5313a5a8ca4192d",
+  "versionCode": 10518,
+  "versionName": "1.5.18",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.18/TVBox-v1.5.18.apk",
+  "apkSha256": "2b55f73a918790c8a1be864091f75b972407fbb51b979f1923d17fe034023d4b",
   "apkSize": 26827291,
   "force": false,
   "changelog": [
-    "去广告识别再加强，新增顶部/底部广告遮罩（手动与智能检测）。"
+    "设置入口文案调整：「播放」与「高级播放设置」统一改名为「播放高级设置」，功能不变。"
   ]
 }
