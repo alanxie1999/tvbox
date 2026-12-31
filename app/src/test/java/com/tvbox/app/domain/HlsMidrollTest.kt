@@ -144,11 +144,20 @@ class HlsMidrollTest {
         // Repeated clip at head and tail only: no mid-programme candidate is confirmed.
         val headTail = vod(clip, parts("main", 2), parts("other", 2), clip)
         assertTrue(HlsMidroll.candidates(base, headTail).none { it.confirmedByPlaylist })
-        // Too long (40s), too short (4s, one segment), too many segments (13 x 2s).
-        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 10), parts("finish", 2))).isEmpty())
-        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 1), parts("finish", 2))).isEmpty())
+        // Strong signals (separate directory here) now widen to 1 segment / <=60s:
+        // 40s, one 4s segment and 13 x 2s all confirm.
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 10), parts("finish", 2)))
+            .single().confirmedByPlaylist)
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 1), parts("finish", 2)))
+            .single().confirmedByPlaylist)
         val many = (0 until 13).joinToString("\n") { "#EXTINF:2,\n/advert/clip$it.ts" }
-        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), many, parts("finish", 2))).isEmpty())
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), many, parts("finish", 2)))
+            .single().confirmedByPlaylist)
+        // Beyond the strong cap (64s) still no candidate, and a weak
+        // (probe-only) group keeps the old 8-35s / 2-12 segment bounds.
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 16), parts("finish", 2))).isEmpty())
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("clip", 10), parts("finish", 2))).isEmpty())
+        assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("clip", 1), parts("finish", 2))).isEmpty())
     }
 
     @Test fun verifiedAiqiyiClipNeedsExactOrderedSegmentsAndAnIsolatedGroup() {
@@ -240,6 +249,108 @@ class HlsMidrollTest {
         ).copyInto(bytes, 290 * 188 + 4)
         assertNull(TsVideoHeader.read(bytes.copyOf(48 * 1_024)))
         assertEquals(HlsVideoHeader(133_200L, "g\u00124", "h#E"), TsVideoHeader.readFrom(ByteArrayInputStream(bytes)))
+    }
+
+
+    @Test fun explicitCueMarkersCreateCandidateWithoutDiscontinuity() {
+        // No discontinuity anywhere: the marker alone must produce the candidate.
+        val playlist = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT:12\n" + parts("clip", 3) +
+            "\n#EXT-X-CUE-IN\n" + parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        val candidate = HlsMidroll.candidates(base, playlist).single()
+        assertTrue(candidate.confirmedByPlaylist)
+        assertEquals(8_000L, candidate.startMs)
+        assertEquals(20_000L, candidate.endMs)
+    }
+
+    @Test fun explicitCueDurationSpellingsAndEarlyCueIn() {
+        // :DURATION= spelling, planned 30s but CUE-IN after 12s wins.
+        val early = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT:DURATION=30\n" + parts("clip", 3) +
+            "\n#EXT-X-CUE-IN\n" + parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        assertEquals(20_000L, HlsMidroll.candidates(base, early).single().endMs)
+        // No CUE-IN: planned duration bounds the range by EXTINF accumulation.
+        val unclosed = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT:8\n" + parts("clip", 4) +
+            "\n" + parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        val candidate = HlsMidroll.candidates(base, unclosed).single()
+        assertEquals(8_000L, candidate.startMs)
+        assertEquals(16_000L, candidate.endMs)
+    }
+
+    @Test fun explicitMarkerAllowsSingleSegmentAndUpTo120Seconds() {
+        val single = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT:15\n#EXTINF:15,\nclip0.ts\n#EXT-X-CUE-IN\n" +
+            parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        assertEquals(23_000L, HlsMidroll.candidates(base, single).single().endMs)
+        // 100s marked range confirms; 124s exceeds the explicit cap.
+        val long = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT:100\n" + parts("clip", 25) +
+            "\n#EXT-X-CUE-IN\n" + parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        assertEquals(108_000L, HlsMidroll.candidates(base, long).single().endMs)
+        val tooLong = long.replace("CUE-OUT:100", "CUE-OUT:124").replace(parts("clip", 25), parts("clip", 31))
+        assertTrue(HlsMidroll.candidates(base, tooLong).isEmpty())
+        // Head/tail marked ranges are not skipped.
+        val head = "#EXTM3U\n#EXT-X-CUE-OUT:12\n" + parts("clip", 3) +
+            "\n#EXT-X-CUE-IN\n" + parts("main", 2) + "\n#EXT-X-ENDLIST\n"
+        assertTrue(HlsMidroll.candidates(base, head).isEmpty())
+    }
+
+    @Test fun daterangeScte35MarkersAndEabnIgnored() {
+        val playlist = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-DATERANGE:ID=\"ad1\",X-TYPE=\"EABN\",SCTE35-OUT=0xFC30" +
+            "\n" + parts("more", 2) +
+            "\n#EXT-X-DATERANGE:ID=\"ad1\",PLANNED-DURATION=12,SCTE35-OUT=0xFC30" +
+            "\n" + parts("clip", 3) +
+            "\n#EXT-X-DATERANGE:ID=\"ad1\",SCTE35-IN=0xFC30" +
+            "\n" + parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        val candidate = HlsMidroll.candidates(base, playlist).single()
+        // EABN early notification must not move the start into the programme.
+        assertEquals(16_000L, candidate.startMs)
+        assertEquals(28_000L, candidate.endMs)
+        // Non-SCTE35 DATERANGE is not an ad.
+        val notAd = playlist.replace("SCTE35-OUT", "X-CUSTOM").replace("SCTE35-IN", "X-CUSTOM")
+        assertTrue(HlsMidroll.candidates(base, notAd).none { it.confirmedByPlaylist })
+    }
+
+    @Test fun cueOutContConfirmsExistingGroupOnly() {
+        val playlist = vod(
+            parts("main", 2),
+            "#EXT-X-CUE-OUT-CONT:ElapsedTime=0,Duration=12\n" + parts("clip", 3),
+            parts("finish", 2),
+        )
+        assertTrue(HlsMidroll.candidates(base, playlist).single().confirmedByPlaylist)
+        // CONT alone in one unbroken group creates no candidate.
+        val singleGroup = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT-CONT:4/12\n" + parts("clip", 3) +
+            "\n" + parts("finish", 2) + "\n#EXT-X-ENDLIST\n"
+        assertTrue(HlsMidroll.candidates(base, singleGroup).isEmpty())
+    }
+
+    @Test fun repeatedGroupWithSignedQueryTokensConfirms() {
+        fun clip(token: String) = (0 until 3).joinToString("\n") {
+            "#EXTINF:4,\nclip$it.ts?token=$token$it"
+        }
+        val playlist = vod(parts("main", 2), clip("a"), parts("other", 2), clip("b"), parts("finish", 2))
+        val candidates = HlsMidroll.candidates(base, playlist)
+        assertEquals(listOf(8_000L, 28_000L), candidates.filter { it.confirmedByPlaylist }.map { it.startMs })
+    }
+
+    @Test fun sameNameProgrammeSegmentsDifferingByQueryDoNotConfirm() {
+        // Programme served as seg.ts?id=N: stripped groups "repeat" everywhere,
+        // but within-group stripped names collide, so no confirmation.
+        fun programme(from: Int) = (0 until 3).joinToString("\n") {
+            "#EXTINF:4,\nseg.ts?id=${from + it}"
+        }
+        val playlist = vod(parts("main", 2), programme(1), parts("other", 2), programme(4), parts("finish", 2))
+        assertTrue(HlsMidroll.candidates(base, playlist).none { it.confirmedByPlaylist })
+    }
+
+    @Test fun strongSignalWideningDoesNotConfirmProgrammeRecapByProbeAlone() {
+        // A 40s same-directory recap group has no strong signal and exceeds
+        // the probe-only cap, so it is not even a candidate.
+        val playlist = vod(parts("main", 2), parts("recap", 10), parts("finish", 2))
+        assertTrue(HlsMidroll.candidates(base, playlist).isEmpty())
     }
 
     private fun parts(stem: String, count: Int): String =

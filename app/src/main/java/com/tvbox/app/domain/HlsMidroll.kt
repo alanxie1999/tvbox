@@ -52,6 +52,14 @@ internal data class MidrollCandidate(
 internal object HlsMidroll {
     private const val MIN_AD_US = 8_000_000L
     private const val MAX_AD_US = 35_000_000L
+    // Strong playlist signals (explicit/injected marker, repeated group,
+    // separate directory, verified fingerprint) may confirm a wider range;
+    // a lone TS-probe signal stays within MIN_AD_US..MAX_AD_US, 2..12 segments.
+    private const val MIN_STRONG_AD_US = 4_000_000L
+    private const val MAX_STRONG_AD_US = 60_000_000L
+    private const val MAX_STRONG_SEGMENTS = 30
+    // Explicit CUE/SCTE-35 markers are authoritative, so they may span longer.
+    private const val MAX_EXPLICIT_AD_US = 120_000_000L
     private val injectMarker = Regex("""#\s*ppvod-ad-injected\s+v1""", RegexOption.IGNORE_CASE)
     private val methodPattern = Regex("""(?:^|,)METHOD=([^,]+)""")
     // Ordered segment URLs and durations of ad-only clips confirmed from decoded frames.
@@ -64,7 +72,15 @@ internal object HlsMidroll {
         val startUs: Long,
         val endUs: Long,
         val explicitlyMarked: Boolean,
+        val contMarked: Boolean,
         val segments: List<MidrollSegment>,
+    )
+
+    /** A segment range declared by CUE-OUT/CUE-IN or SCTE35-OUT/IN markers. */
+    private data class ExplicitRange(
+        val startIndex: Int,
+        val endIndex: Int, // exclusive; -1 until closed
+        val plannedDurationUs: Long?,
     )
 
     fun candidates(base: URI, playlist: String): List<MidrollCandidate> {
@@ -79,20 +95,42 @@ internal object HlsMidroll {
             }) return emptyList()
 
         val groups = mutableListOf<Group>()
+        val allSegments = mutableListOf<MidrollSegment>()
+        val segmentStartUs = mutableListOf<Long>()
         var segments = mutableListOf<MidrollSegment>()
         var startUs = 0L
         var endUs = 0L
         var segmentDurationUs: Long? = null
         var encrypted = false
         var marked = false
+        var contMarked = false
         var markerBeforeBoundary = false
+        var nextSegmentCont = false
+
+        // Explicit ad-marker state. Markers apply to the next segment added.
+        val explicitRanges = mutableListOf<ExplicitRange>()
+        var openRange: ExplicitRange? = null
+        val seenOutIds = mutableSetOf<String>()
+        val seenInIds = mutableSetOf<String>()
 
         fun finishGroup() {
             if (segments.isEmpty()) return
-            groups += Group(startUs, endUs, marked, segments)
+            groups += Group(startUs, endUs, marked, contMarked, segments)
             startUs = endUs
             marked = false
+            contMarked = false
             segments = mutableListOf()
+        }
+
+        fun openExplicit(plannedDurationUs: Long?) {
+            if (openRange != null) return // nested/duplicate start: keep the first
+            openRange = ExplicitRange(allSegments.size, -1, plannedDurationUs)
+        }
+
+        fun closeExplicit() {
+            val range = openRange ?: return
+            openRange = null
+            explicitRanges += range.copy(endIndex = allSegments.size)
         }
 
         for (line in lines.drop(1)) {
@@ -105,6 +143,31 @@ internal object HlsMidroll {
                 injectMarker.matches(line) -> {
                     if (segments.isEmpty() && segmentDurationUs == null) marked = true
                     else if (segmentDurationUs == null) markerBeforeBoundary = true
+                }
+                line.startsWith("#EXT-X-CUE-OUT-CONT") -> nextSegmentCont = true
+                line.startsWith("#EXT-X-CUE-OUT") -> {
+                    if (!line.isEabn()) openExplicit(line.cueDurationUs())
+                }
+                line.startsWith("#EXT-X-CUE-IN") -> closeExplicit()
+                line.startsWith("#EXT-X-DATERANGE:") -> {
+                    // Only SCTE35-OUT/IN ranges are ads; other DATERANGE
+                    // metadata (programme boundaries etc.) is ignored, as are
+                    // EABN early notifications. IDs dedupe repeated markers.
+                    val id = line.attribute("ID")
+                    when {
+                        line.isEabn() -> Unit
+                        line.contains("SCTE35-OUT") -> {
+                            if (id == null || seenOutIds.add(id)) {
+                                openExplicit(
+                                    line.attributeSecondsUs("PLANNED-DURATION")
+                                        ?: line.attributeSecondsUs("DURATION"),
+                                )
+                            }
+                        }
+                        line.contains("SCTE35-IN") -> {
+                            if (id == null || seenInIds.add(id)) closeExplicit()
+                        }
+                    }
                 }
                 line.startsWith("#EXT-X-KEY:") -> {
                     val method = methodPattern.find(line.substringAfter(':'))?.groupValues?.get(1)
@@ -119,7 +182,14 @@ internal object HlsMidroll {
                     val durationUs = segmentDurationUs ?: return emptyList()
                     val uri = runCatching { base.resolve(line) }.getOrNull() ?: return emptyList()
                     if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host == null) return emptyList()
-                    segments += MidrollSegment(uri, durationUs, encrypted)
+                    val segment = MidrollSegment(uri, durationUs, encrypted)
+                    segments += segment
+                    allSegments += segment
+                    segmentStartUs += endUs
+                    if (nextSegmentCont) {
+                        contMarked = true
+                        nextSegmentCont = false
+                    }
                     endUs += durationUs
                     segmentDurationUs = null
                     markerBeforeBoundary = false
@@ -127,19 +197,64 @@ internal object HlsMidroll {
             }
         }
         finishGroup()
-        if (segmentDurationUs != null || groups.size < 3) return emptyList()
+        // An unclosed explicit range ends by its planned duration (capped by
+        // the explicit maximum); without one it is not trustworthy.
+        openRange?.let { range ->
+            val planned = range.plannedDurationUs
+            if (planned != null && planned > 0) {
+                var accumulated = 0L
+                var endIndex = range.startIndex
+                while (endIndex < allSegments.size && accumulated < planned) {
+                    accumulated += allSegments[endIndex].durationUs
+                    endIndex++
+                }
+                explicitRanges += range.copy(endIndex = endIndex)
+            }
+        }
+        if (segmentDurationUs != null) return emptyList()
 
-        val repeated = groups.groupingBy { group -> group.segments.map { it.uri } }.eachCount()
-        return groups.mapIndexedNotNull { index, group ->
+        val explicitCandidates = explicitRanges.mapNotNull { range ->
+            // Mid-programme only: head/tail marked ranges are not skipped.
+            if (range.startIndex <= 0 || range.endIndex >= allSegments.size) return@mapNotNull null
+            if (range.endIndex <= range.startIndex) return@mapNotNull null
+            val rangeSegments = allSegments.subList(range.startIndex, range.endIndex)
+            val rangeStartUs = segmentStartUs[range.startIndex]
+            val rangeEndUs = segmentStartUs[range.endIndex]
+            if (rangeEndUs - rangeStartUs > MAX_EXPLICIT_AD_US) return@mapNotNull null
+            MidrollCandidate(
+                rangeStartUs, rangeEndUs,
+                before = allSegments[range.startIndex - 1],
+                segments = rangeSegments.toList(),
+                after = allSegments[range.endIndex],
+                confirmedByPlaylist = true,
+            )
+        }
+
+        if (groups.size < 3) return explicitCandidates
+
+        fun exactKey(group: Group) = group.segments.map { it.uri to it.durationUs }
+        fun strippedKey(group: Group) = group.segments.map { it.uri.withoutQuery() to it.durationUs }
+        val repeatedExact = groups.groupingBy(::exactKey).eachCount()
+        val repeatedStripped = groups.groupingBy(::strippedKey).eachCount()
+        fun isRepeated(group: Group): Boolean {
+            if ((repeatedExact[exactKey(group)] ?: 0) > 1) return true
+            if ((repeatedStripped[strippedKey(group)] ?: 0) <= 1) return false
+            // Query-stripped repeats recognise signed-token ad clips, but a
+            // programme served as same-name segments differing only by query
+            // (seg.ts?id=1, seg.ts?id=2, ...) would also "repeat". Guard:
+            // stripped URIs inside the group must all be distinct, so such
+            // programme groups never confirm this way.
+            val stripped = group.segments.map { it.uri.withoutQuery() }
+            return stripped.distinct().size == stripped.size
+        }
+
+        val groupCandidates = groups.mapIndexedNotNull { index, group ->
             val after = groups.getOrNull(index + 1)?.segments?.first() ?: return@mapIndexedNotNull null
             val before = groups.getOrNull(index - 1)?.segments?.last() ?: return@mapIndexedNotNull null
-            if (group.segments.size !in 2..12 || group.endUs - group.startUs !in MIN_AD_US..MAX_AD_US) {
-                return@mapIndexedNotNull null
-            }
             // A whole segment group never repeats verbatim inside one programme, and a
             // short mid-programme group served entirely from a directory (or host) that
             // neither neighbour uses is an inserted clip. Either signal confirms alone.
-            val repeatedGroup = (repeated[group.segments.map { it.uri }] ?: 0) > 1
+            val repeatedGroup = isRepeated(group)
             val neighbourDirectories = setOf(before.uri.directory(), after.uri.directory())
             val groupDirectories = group.segments.map { it.uri.directory() }.toSet()
             // Guard against confirming a short programme chunk sandwiched between two
@@ -150,19 +265,64 @@ internal object HlsMidroll {
                 groups.last().segments.last().uri.directory(),
             )
             val neighboursRepeated = listOf(index - 1, index + 1).all { neighbour ->
-                (repeated[groups[neighbour].segments.map { it.uri }] ?: 0) > 1
+                isRepeated(groups[neighbour])
             }
             val separateDirectory = groupDirectories.size == 1 && !neighboursRepeated &&
                 groupDirectories.single() !in neighbourDirectories &&
                 groupDirectories.single() !in programmeDirectories
             val confirmedByPlaylist = repeatedGroup || separateDirectory || group.explicitlyMarked ||
+                group.contMarked ||
                 (group.segments.none { it.encrypted } && group.segments.clipFingerprint() in verifiedClips)
+            val durationUs = group.endUs - group.startUs
+            val inRange = if (confirmedByPlaylist) {
+                group.segments.size in 1..MAX_STRONG_SEGMENTS &&
+                    durationUs in MIN_STRONG_AD_US..MAX_STRONG_AD_US
+            } else {
+                group.segments.size in 2..12 && durationUs in MIN_AD_US..MAX_AD_US
+            }
+            if (!inRange) return@mapIndexedNotNull null
             if (!confirmedByPlaylist && (before.encrypted || after.encrypted || group.segments.any { it.encrypted })) {
                 return@mapIndexedNotNull null
             }
             MidrollCandidate(group.startUs, group.endUs, before, group.segments, after, confirmedByPlaylist)
         }
+
+        // Explicit ranges win over overlapping group candidates so the same
+        // ad is never scheduled twice.
+        val merged = (explicitCandidates + groupCandidates)
+            .sortedWith(compareBy({ it.startUs }, { !it.confirmedByPlaylist }))
+        val kept = mutableListOf<MidrollCandidate>()
+        for (candidate in merged) {
+            if (kept.any { candidate.startUs < it.endUs && it.startUs < candidate.endUs }) continue
+            kept += candidate
+        }
+        return kept
     }
+
+    private fun String.isEabn(): Boolean =
+        contains("X-TYPE=\"EABN\"") || contains("X-TYPE=EABN")
+
+    /** CUE-OUT duration in both `:30` and `:DURATION=30` spellings. */
+    private fun String.cueDurationUs(): Long? {
+        val tail = substringAfter("#EXT-X-CUE-OUT").trimStart(':')
+        val seconds = tail.substringBefore(',').toDoubleOrNull()
+            ?: attributeSeconds("DURATION")
+        return seconds?.takeIf { it.isFinite() && it > 0 }
+            ?.let { (it * 1_000_000).roundToLong() }
+    }
+
+    private fun String.attribute(name: String): String? =
+        Regex("""(?:^|[:,])$name="?([^",]+)"?""").find(this)?.groupValues?.get(1)
+
+    private fun String.attributeSeconds(name: String): Double? =
+        attribute(name)?.toDoubleOrNull()
+
+    private fun String.attributeSecondsUs(name: String): Long? =
+        attributeSeconds(name)?.takeIf { it.isFinite() && it > 0 }
+            ?.let { (it * 1_000_000).roundToLong() }
+
+    private fun URI.withoutQuery(): String =
+        URI(scheme, userInfo, host, port, path, null, null).normalize().toString()
 
     private fun URI.directory(): String = resolve(".").normalize().toString()
 

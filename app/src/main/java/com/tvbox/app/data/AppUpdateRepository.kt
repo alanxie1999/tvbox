@@ -11,6 +11,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
 import com.tvbox.app.domain.AppUpdate
+import com.tvbox.app.domain.appUpdateDownloadFailureMessage
+import com.tvbox.app.domain.appUpdateManifestUrls
+import com.tvbox.app.domain.fetchAppUpdateManifestWithFallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -50,27 +53,41 @@ class DefaultAppUpdateRepository(
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
+    // Short per-attempt timeouts: a reset/hung primary must fall through to
+    // the mirrors quickly instead of stalling the whole check.
     private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(10, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
 
     override suspend fun checkForUpdate(currentVersionCode: Long): AppUpdate? = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(manifestUrl)
-            .header("Cache-Control", "no-cache")
-            .header("User-Agent", USER_AGENT)
-            .build()
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) {
-                throw IOException("更新检查失败：${response.code}")
+        // Primary (raw.githubusercontent.com) first; on connection reset /
+        // timeout / non-200 / unparseable body, fall back to jsDelivr
+        // mirrors of the same manifest file. Mirrors can lag @main, so they
+        // never replace the primary.
+        fetchAppUpdateManifestWithFallback(
+            urls = appUpdateManifestUrls(manifestUrl),
+            onFailure = { url, error ->
+                android.util.Log.w("TVBoxUpdate", "Manifest fetch failed: $url", error)
+            },
+        ) { url ->
+            val request = Request.Builder()
+                .url(url)
+                .header("Cache-Control", "no-cache")
+                .header("User-Agent", USER_AGENT)
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    throw IOException("更新检查失败：${response.code}")
+                }
+                parseAppUpdateManifest(
+                    raw = response.body.string(),
+                    currentVersionCode = currentVersionCode,
+                    json = json,
+                )
             }
-            parseAppUpdateManifest(
-                raw = response.body.string(),
-                currentVersionCode = currentVersionCode,
-                json = json,
-            )
         }
     }
 
@@ -128,7 +145,30 @@ class DefaultAppUpdateRepository(
         Unit
     }
 
-    override suspend fun downloadUpdate(update: AppUpdate, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
+    override suspend fun downloadUpdate(update: AppUpdate, onProgress: (Int) -> Unit): File {
+        // One automatic retry: a transient reset on the release download
+        // should not force the user to start over manually.
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            try {
+                if (attempt > 0) {
+                    onProgress(0)
+                    delay(1_000)
+                }
+                return downloadUpdateOnce(update, onProgress)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Throwable) {
+                lastError = error
+                android.util.Log.w(
+                    "TVBoxUpdate", "Update download attempt ${attempt + 1} failed", error,
+                )
+            }
+        }
+        throw IOException(appUpdateDownloadFailureMessage(lastError), lastError)
+    }
+
+    private suspend fun downloadUpdateOnce(update: AppUpdate, onProgress: (Int) -> Unit): File = withContext(Dispatchers.IO) {
         val manager = downloadManager
         var task = downloadMutex.withLock {
             val existing = readTask()

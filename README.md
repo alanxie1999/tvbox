@@ -5,7 +5,7 @@ TVBox 是一个面向 Android TV / 电视盒子的影视播放应用，使用 Ko
 
 > 自 v1.4.4 起，本项目所有版本的代码均由 AI Agent 全权编写。
 
-同一套代码双 flavor：TV 版 `1.5.15`（`versionCode=10515`，包名 `com.tvbox.app`，更新清单 `update.json`）；手机版 `1.0.6`（`versionCode=10006`，包名 `com.tvbox.mobile`，更新清单 `update-mobile.json`），与 TV 版可同机共存、互不覆盖。手机版首次启动默认竖屏触控布局（底部导航、触摸滑动/点选、播放手势），影视源与电视源更新与 TV 版完全一致（影视源默认 mv.tvv.ddns.ge、电视源默认 tv.tvv.ddns.ge，24 小时检查、ETag 缓存、立即更新按钮）。已发布版本的变更见 [更新记录](CHANGELOG.md)。平台直播在 Android 设备上直连，无需部署服务端；参见[平台直播端侧直连接入说明](docs/TVBox-平台直播端侧直连接入说明.md)。
+同一套代码双 flavor：TV 版 `1.5.16`（`versionCode=10516`，包名 `com.tvbox.app`，更新清单 `update.json`）；手机版 `1.0.7`（`versionCode=10007`，包名 `com.tvbox.mobile`，更新清单 `update-mobile.json`），与 TV 版可同机共存、互不覆盖。手机版首次启动默认竖屏触控布局（底部导航、触摸滑动/点选、播放手势），影视源与电视源更新与 TV 版完全一致（影视源默认 mv.tvv.ddns.ge、电视源默认 tv.tvv.ddns.ge，24 小时检查、ETag 缓存、立即更新按钮）。已发布版本的变更见 [更新记录](CHANGELOG.md)。平台直播在 Android 设备上直连，无需部署服务端；参见[平台直播端侧直连接入说明](docs/TVBox-平台直播端侧直连接入说明.md)。
 
 > 请确保使用的影视与直播接口具备合法授权。本项目仅提供客户端能力，不内置或托管影视内容。
 
