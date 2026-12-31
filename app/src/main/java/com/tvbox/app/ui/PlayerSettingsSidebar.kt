@@ -162,7 +162,7 @@ internal fun PlayerSettingsSidebar(
                     PlayerPanel.Picture -> SidebarList(contentModifier) {
                         com.tvbox.app.domain.TopAdMaskMode.entries.forEach { mode ->
                             PlaybackSettingsRow(
-                                title = "顶部广告遮罩 · ${mode.displayName}",
+                                title = "广告遮罩 · ${mode.displayName}",
                                 value = when (mode) {
                                     com.tvbox.app.domain.TopAdMaskMode.Manual -> "${topAdMaskHeightPercent}%"
                                     com.tvbox.app.domain.TopAdMaskMode.Smart ->
@@ -210,7 +210,7 @@ internal fun PlayerSettingsSidebar(
                         if (topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Manual) {
                             com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS.forEach { percent ->
                                 PlaybackSettingsRow(
-                                    title = "遮罩高度 $percent%",
+                                    title = "顶部遮罩高度 $percent%",
                                     value = if (percent == topAdMaskHeightPercent) "当前" else "",
                                     selected = percent == topAdMaskHeightPercent,
                                     onClick = {
@@ -219,22 +219,14 @@ internal fun PlayerSettingsSidebar(
                                 )
                             }
                         }
-                        if (topAdMaskMode != com.tvbox.app.domain.TopAdMaskMode.Smart) {
-                            PlaybackSettingsRow(
-                                title = "底部广告遮罩",
-                                value = if (bottomAdMaskEnabled) "开 · ${bottomAdMaskHeightPercent}%" else "关",
-                                selected = bottomAdMaskEnabled,
-                                onClick = { onBottomAdMask(!bottomAdMaskEnabled, bottomAdMaskHeightPercent) },
-                            )
-                            if (bottomAdMaskEnabled) {
-                                com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS.forEach { percent ->
-                                    PlaybackSettingsRow(
-                                        title = "底部遮罩高度 $percent%",
-                                        value = if (percent == bottomAdMaskHeightPercent) "当前" else "",
-                                        selected = percent == bottomAdMaskHeightPercent,
-                                        onClick = { onBottomAdMask(true, percent) },
-                                    )
-                                }
+                        if (topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Manual) {
+                            com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS.forEach { percent ->
+                                PlaybackSettingsRow(
+                                    title = "底部遮罩高度 $percent%",
+                                    value = if (percent == bottomAdMaskHeightPercent) "当前" else "",
+                                    selected = percent == bottomAdMaskHeightPercent,
+                                    onClick = { onBottomAdMask(true, percent) },
+                                )
                             }
                         }
                         VideoScaleMode.entries.forEach { mode ->

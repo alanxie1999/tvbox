@@ -1590,19 +1590,27 @@ class TvBoxViewModel(
         val settings = current.appSettings.copy(
             topAdMaskMode = mode,
             topAdMaskHeightPercent = percent,
+            bottomAdMaskEnabled = mode == com.tvbox.app.domain.TopAdMaskMode.Manual,
         )
         saveSettings(settings)
         _state.update { it.copy(appSettings = settings) }
     }
 
     fun updateBottomAdMask(enabled: Boolean, heightPercent: Int) {
+        // Single-switch mask: this only adjusts the bottom height now.
+        // Picking a height while Off turns the unified mask Manual;
+        // Smart stays Smart (height applies to manual mode).
         val current = _state.value
         if (!current.appSettingsLoaded) return
         val percent = com.tvbox.app.domain.normalizedTopAdMaskHeightPercent(heightPercent)
-        if (current.appSettings.bottomAdMaskEnabled == enabled &&
+        val mode = if (enabled &&
+            current.appSettings.topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Off
+        ) com.tvbox.app.domain.TopAdMaskMode.Manual else current.appSettings.topAdMaskMode
+        if (current.appSettings.topAdMaskMode == mode &&
             current.appSettings.bottomAdMaskHeightPercent == percent) return
         val settings = current.appSettings.copy(
-            bottomAdMaskEnabled = enabled,
+            topAdMaskMode = mode,
+            bottomAdMaskEnabled = mode == com.tvbox.app.domain.TopAdMaskMode.Manual,
             bottomAdMaskHeightPercent = percent,
         )
         saveSettings(settings)

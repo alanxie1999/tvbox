@@ -64,9 +64,12 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             checkUpdatesOnStartup = prefs.getBoolean(KEY_CHECK_UPDATES_ON_STARTUP, true),
             playbackAgentAutoSwitchEnabled = prefs.getBoolean(KEY_PLAYBACK_AGENT_AUTO_SWITCH, true),
             experimentalAdSkipEnabled = prefs.getBoolean(KEY_EXPERIMENTAL_AD_SKIP, true),
-            topAdMaskMode = TopAdMaskMode.fromStorageKey(
-                prefs.getString(KEY_TOP_AD_MASK_MODE, null),
-                legacyEnabled = prefs.getBoolean(KEY_TOP_AD_MASK_ENABLED, false),
+            topAdMaskMode = TopAdMaskMode.unified(
+                TopAdMaskMode.fromStorageKey(
+                    prefs.getString(KEY_TOP_AD_MASK_MODE, null),
+                    legacyEnabled = prefs.getBoolean(KEY_TOP_AD_MASK_ENABLED, false),
+                ),
+                legacyBottomEnabled = prefs.getBoolean(KEY_BOTTOM_AD_MASK_ENABLED, false),
             ),
             topAdMaskHeightPercent = normalizedTopAdMaskHeightPercent(
                 prefs.getInt(KEY_TOP_AD_MASK_HEIGHT_PERCENT, DEFAULT_TOP_AD_MASK_HEIGHT_PERCENT),
@@ -124,7 +127,7 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .putBoolean(KEY_EXPERIMENTAL_AD_SKIP, settings.experimentalAdSkipEnabled)
             .putString(KEY_TOP_AD_MASK_MODE, settings.topAdMaskMode.storageKey)
             .putInt(KEY_TOP_AD_MASK_HEIGHT_PERCENT, normalizedTopAdMaskHeightPercent(settings.topAdMaskHeightPercent))
-            .putBoolean(KEY_BOTTOM_AD_MASK_ENABLED, settings.bottomAdMaskEnabled)
+            .putBoolean(KEY_BOTTOM_AD_MASK_ENABLED, settings.topAdMaskMode == TopAdMaskMode.Manual)
             .putInt(KEY_BOTTOM_AD_MASK_HEIGHT_PERCENT, normalizedTopAdMaskHeightPercent(settings.bottomAdMaskHeightPercent))
             .putBoolean(KEY_MP2_AUDIO_ENABLED, settings.mp2AudioEnabled)
             .putBoolean(KEY_SHOW_PLAYBACK_CLOCK, settings.showPlaybackClock)

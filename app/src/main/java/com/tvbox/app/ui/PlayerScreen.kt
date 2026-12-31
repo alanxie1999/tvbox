@@ -1051,8 +1051,8 @@ fun PlayerScreen(
         }
         val activeBottomMaskPercent = when (topAdMaskMode) {
             com.tvbox.app.domain.TopAdMaskMode.Smart -> smartBottomMaskPercent
-            else -> state.appSettings.bottomAdMaskHeightPercent
-                .takeIf { state.appSettings.bottomAdMaskEnabled }
+            com.tvbox.app.domain.TopAdMaskMode.Manual -> state.appSettings.bottomAdMaskHeightPercent
+            com.tvbox.app.domain.TopAdMaskMode.Off -> null
         }
         if (activeBottomMaskPercent != null) {
             Box(

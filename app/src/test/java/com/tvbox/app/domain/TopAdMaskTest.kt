@@ -11,6 +11,16 @@ class TopAdMaskTest {
         assertEquals(8, settings.topAdMaskHeightPercent)
     }
 
+    @Test fun unifiedModeMigrationKeepsExistingMasks() {
+        // Smart wins regardless of the old bottom switch.
+        assertEquals(TopAdMaskMode.Smart, TopAdMaskMode.unified(TopAdMaskMode.Smart, true))
+        assertEquals(TopAdMaskMode.Smart, TopAdMaskMode.unified(TopAdMaskMode.Smart, false))
+        // Any manual mask becomes unified Manual (nothing lost).
+        assertEquals(TopAdMaskMode.Manual, TopAdMaskMode.unified(TopAdMaskMode.Manual, false))
+        assertEquals(TopAdMaskMode.Manual, TopAdMaskMode.unified(TopAdMaskMode.Off, true))
+        assertEquals(TopAdMaskMode.Off, TopAdMaskMode.unified(TopAdMaskMode.Off, false))
+    }
+
     @Test fun heightPercentSnapsToSelectableSteps() {
         assertEquals(6, normalizedTopAdMaskHeightPercent(0))
         assertEquals(6, normalizedTopAdMaskHeightPercent(7))

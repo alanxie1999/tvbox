@@ -227,13 +227,13 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
             description = "下次进入播放页时生效。",
         )
         SettingsEditor.TopAdMaskHeight -> SettingsChoices(
-            "遮罩高度", com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS,
+            "顶部遮罩高度", com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS,
             settings.topAdMaskHeightPercent, { "$it%" }, dismiss,
             onSelect = { percent -> actions.updateTopAdMask(com.tvbox.app.domain.TopAdMaskMode.Manual, percent) },
             description = "在视频顶部盖一条不透明黑条，挡住烧录的跑马灯广告；会同时挡住顶部画面内容。选择高度后遮罩自动开启，播放中也可在播放设置里开关。",
         )
         SettingsEditor.TopAdMaskMode -> SettingsChoices(
-            "顶部广告遮罩", com.tvbox.app.domain.TopAdMaskMode.entries,
+            "广告遮罩", com.tvbox.app.domain.TopAdMaskMode.entries,
             settings.topAdMaskMode, { it.displayName }, dismiss,
             onSelect = { mode ->
                 if (mode == com.tvbox.app.domain.TopAdMaskMode.Smart) {
@@ -244,7 +244,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
             optionDetail = { mode ->
                 when (mode) {
                     com.tvbox.app.domain.TopAdMaskMode.Off -> "不遮挡顶部画面"
-                    com.tvbox.app.domain.TopAdMaskMode.Manual -> "始终盖住顶部 ${settings.topAdMaskHeightPercent}%"
+                    com.tvbox.app.domain.TopAdMaskMode.Manual -> "始终盖住顶部 ${settings.topAdMaskHeightPercent}% 和底部 ${settings.bottomAdMaskHeightPercent}%"
                     com.tvbox.app.domain.TopAdMaskMode.Smart ->
                         "播放中本地识别跑马灯广告，命中才自动盖住；不上传画面。" +
                             ocrModelStateText
@@ -256,7 +256,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
             "底部遮罩高度", com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS,
             settings.bottomAdMaskHeightPercent, { "$it%" }, dismiss,
             onSelect = { percent -> actions.updateBottomAdMask(true, percent) },
-            description = "在视频底部盖一条不透明黑条，挡住底部烧录跑马灯；会同时挡住底部字幕。智能检测模式下底部自动判断，不用手动开。",
+            description = "手动模式下底部黑条的高度，会同时挡住底部字幕；智能检测模式下顶底都自动判断。",
         )
         SettingsEditor.Provider -> SettingsChoices(
             "服务商", AiProviders.all, provider, { it.name }, dismiss,
@@ -369,7 +369,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     )
                     SettingsDivider()
                     SettingsRow(
-                        "顶部广告遮罩", settings.topAdMaskMode.displayName,
+                        "广告遮罩", settings.topAdMaskMode.displayName,
                         enabled = state.appSettingsLoaded,
                     ) { editor = SettingsEditor.TopAdMaskMode }
                     SettingsDivider()
@@ -378,15 +378,9 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     }
                     SettingsDivider()
                     SettingsRow(
-                        "遮罩高度", "${settings.topAdMaskHeightPercent}%",
+                        "顶部遮罩高度", "${settings.topAdMaskHeightPercent}%",
                         enabled = state.appSettingsLoaded,
                     ) { editor = SettingsEditor.TopAdMaskHeight }
-                    SettingsDivider()
-                    SettingsSwitchRow(
-                        "底部广告遮罩（手动）", settings.bottomAdMaskEnabled,
-                        { enabled -> actions.updateBottomAdMask(enabled, settings.bottomAdMaskHeightPercent) },
-                        enabled = state.appSettingsLoaded,
-                    )
                     SettingsDivider()
                     SettingsRow(
                         "底部遮罩高度", "${settings.bottomAdMaskHeightPercent}%",

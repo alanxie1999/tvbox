@@ -13,6 +13,18 @@ enum class TopAdMaskMode(val storageKey: String, val displayName: String) {
         fun fromStorageKey(value: String?, legacyEnabled: Boolean = false): TopAdMaskMode =
             entries.firstOrNull { it.storageKey == value }
                 ?: if (legacyEnabled) Manual else Off
+
+        /**
+         * Single-switch migration: smart wins; any manual mask (top manual
+         * or the old separate bottom switch) becomes unified Manual so no
+         * existing mask is lost; otherwise Off.
+         */
+        fun unified(storedMode: TopAdMaskMode, legacyBottomEnabled: Boolean): TopAdMaskMode =
+            when {
+                storedMode == Smart -> Smart
+                storedMode == Manual || legacyBottomEnabled -> Manual
+                else -> Off
+            }
     }
 }
 
