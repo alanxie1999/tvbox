@@ -1,11 +1,11 @@
 {
-  "versionCode": 10515,
-  "versionName": "1.5.15",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.15/TVBox-v1.5.15.apk",
-  "apkSha256": "cd7c7818b8e05c7638754bc73075dba09f74a5538c6cdd0ce41ce421f2d45b76",
+  "versionCode": 10516,
+  "versionName": "1.5.16",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.16/TVBox-v1.5.16.apk",
+  "apkSha256": "ba9f686fa64af0b91629219c0d4428389777ef90b6ae2607dae5c9fa3dbbf685",
   "apkSize": 6035944,
   "force": false,
   "changelog": [
-    "修复 TV 端设置页左键回不到分类栏，左右键切换区域与底部提示一致。"
+    "修复部分网络下检查更新失败，去广告识别再加强。"
   ]
 }
