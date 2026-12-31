@@ -1,11 +1,11 @@
 {
-  "versionCode": 10516,
-  "versionName": "1.5.16",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.16/TVBox-v1.5.16.apk",
-  "apkSha256": "ba9f686fa64af0b91629219c0d4428389777ef90b6ae2607dae5c9fa3dbbf685",
-  "apkSize": 6035944,
+  "versionCode": 10517,
+  "versionName": "1.5.17",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.17/TVBox-v1.5.17.apk",
+  "apkSha256": "104ee64fd71967be8ab18afe579f4ac93758d159df045842636544d72e8735a2",
+  "apkSize": 26827291,
   "force": false,
   "changelog": [
-    "修复部分网络下检查更新失败，去广告识别再加强。"
+    "去广告识别再加强，新增顶部/底部广告遮罩（手动与智能检测）。"
   ]
 }

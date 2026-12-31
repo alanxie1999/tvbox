@@ -1,11 +1,11 @@
 {
-  "versionCode": 10007,
-  "versionName": "1.0.7",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.7/TVBox-Mobile-v1.0.7.apk",
-  "apkSha256": "7575383a3c480878052021f4e32a314ee82605f25c475c27582fdff282c5275b",
-  "apkSize": 6035928,
+  "versionCode": 10008,
+  "versionName": "1.0.8",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.8/TVBox-Mobile-v1.0.8.apk",
+  "apkSha256": "c1001b509e75a4512483bd4e00d2e877cc8875b303c570533c8ae17bb95df6ec",
+  "apkSize": 26827287,
   "force": false,
   "changelog": [
-    "修复部分网络下检查更新失败，去广告识别再加强。"
+    "去广告识别再加强，新增顶部/底部广告遮罩（手动与智能检测）。"
   ]
 }
