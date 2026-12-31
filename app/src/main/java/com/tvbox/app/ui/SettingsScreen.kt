@@ -1,5 +1,7 @@
 ﻿package com.tvbox.app.ui
 
+import com.tvbox.app.domain.displayText
+
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -55,6 +57,10 @@ private enum class SettingsEditor {
 @Composable
 internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
     val context = LocalContext.current
+    val ocrModelState by com.tvbox.app.data.OcrModelManager.state.collectAsState()
+    val ocrModelStateText =
+        ocrModelState.displayText(com.tvbox.app.data.OcrModelManager.pack)
+    LaunchedEffect(Unit) { com.tvbox.app.data.OcrModelManager.refresh(context) }
     val settings = state.appSettings
     val provider = AiProviders.find(settings.aiProviderId)
     val workspaceFocus = remember { SettingsWorkspaceFocus() }
@@ -220,13 +226,19 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
         SettingsEditor.TopAdMaskMode -> SettingsChoices(
             "顶部广告遮罩", com.tvbox.app.domain.TopAdMaskMode.entries,
             settings.topAdMaskMode, { it.displayName }, dismiss,
-            onSelect = { mode -> actions.updateTopAdMask(mode, settings.topAdMaskHeightPercent) },
+            onSelect = { mode ->
+                if (mode == com.tvbox.app.domain.TopAdMaskMode.Smart) {
+                    com.tvbox.app.data.OcrModelManager.ensureDownloaded(context)
+                }
+                actions.updateTopAdMask(mode, settings.topAdMaskHeightPercent)
+            },
             optionDetail = { mode ->
                 when (mode) {
                     com.tvbox.app.domain.TopAdMaskMode.Off -> "不遮挡顶部画面"
                     com.tvbox.app.domain.TopAdMaskMode.Manual -> "始终盖住顶部 ${settings.topAdMaskHeightPercent}%"
                     com.tvbox.app.domain.TopAdMaskMode.Smart ->
-                        "播放中本地识别顶部跑马灯广告，命中才自动盖住；不上传画面"
+                        "播放中本地识别跑马灯广告，命中才自动盖住；不上传画面。" +
+                            ocrModelStateText
                 }
             },
             description = "遮罩会同时挡住顶部画面内容。智能检测只在本机识别，不上传。",

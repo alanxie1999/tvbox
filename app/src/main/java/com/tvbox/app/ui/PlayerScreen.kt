@@ -155,7 +155,8 @@ fun PlayerScreen(
     // first two minutes, sparse afterwards.
     LaunchedEffect(topAdMaskMode, playbackKeyForMask) {
         if (topAdMaskMode != com.tvbox.app.domain.TopAdMaskMode.Smart) return@LaunchedEffect
-        val detector = com.tvbox.app.data.TopAdMaskDetector()
+        com.tvbox.app.data.OcrModelManager.ensureDownloaded(context)
+        val detector = com.tvbox.app.data.TopAdMaskDetector(context)
         try {
             var consecutiveHits = 0
             var consecutiveBottomHits = 0

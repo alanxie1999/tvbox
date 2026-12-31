@@ -49,9 +49,8 @@ android {
     }
 
     defaultConfig {
-        // ML Kit OCR native libs are ~11MB per ABI; ship ARM only (TV boxes
-        // and phones) to keep the universal APK from ballooning with x86.
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        // Smart-mask OCR engine is downloaded on demand (see OcrModelManager);
+        // the base APK ships no OCR native libs.
         applicationId = "com.tvbox.app"
         minSdk = 28
         targetSdk = 36
@@ -163,8 +162,6 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.zxing.core)
-    // Bundled on-device Chinese OCR for smart top-marquee detection (no GMS needed).
-    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.tooling.preview)

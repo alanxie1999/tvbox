@@ -1,5 +1,7 @@
 ﻿package com.tvbox.app.ui
 
+import com.tvbox.app.domain.displayText
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -67,6 +70,10 @@ internal fun PlayerSettingsSidebar(
     onSource: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sidebarContext = LocalContext.current
+    val ocrModelState by com.tvbox.app.data.OcrModelManager.state.collectAsState()
+    val ocrModelStateText =
+        ocrModelState.displayText(com.tvbox.app.data.OcrModelManager.pack)
     val source = sources[sourceIndex]
     val episodeTitle = source.episodes.getOrNull(episodeIndex)?.title.orEmpty()
     val introSeconds = introSkip.effectiveSeconds(PlaybackSkipPart.Intro)
@@ -150,11 +157,18 @@ internal fun PlayerSettingsSidebar(
                                 title = "顶部广告遮罩 · ${mode.displayName}",
                                 value = when (mode) {
                                     com.tvbox.app.domain.TopAdMaskMode.Manual -> "${topAdMaskHeightPercent}%"
-                                    com.tvbox.app.domain.TopAdMaskMode.Smart -> "本地识别"
+                                    com.tvbox.app.domain.TopAdMaskMode.Smart ->
+                                        ocrModelStateText
                                     com.tvbox.app.domain.TopAdMaskMode.Off -> ""
                                 },
                                 selected = mode == topAdMaskMode,
-                                onClick = { onTopAdMask(mode, topAdMaskHeightPercent) },
+                                onClick = {
+                                    if (mode == com.tvbox.app.domain.TopAdMaskMode.Smart) {
+                                        com.tvbox.app.data.OcrModelManager
+                                            .ensureDownloaded(sidebarContext)
+                                    }
+                                    onTopAdMask(mode, topAdMaskHeightPercent)
+                                },
                             )
                         }
                         if (topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Manual) {
