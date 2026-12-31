@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.tvbox.app.ui.theme.TvColors
+import kotlinx.coroutines.launch
 
 internal enum class SettingsCategory(val label: String, val iconPath: String) {
     Appearance("设备与外观", "M3 4h18v13H3ZM12 17v4m-4 0h8"),
@@ -71,6 +72,10 @@ internal fun SettingsWorkspace(
     onBack: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // Armed only by the Left key inside the content panel, so that one
+    // intentional exit to the category rail is allowed through onExit below.
+    var allowExitToRail by remember { mutableStateOf(false) }
+    val focusScope = rememberCoroutineScope()
     BoxWithConstraints(
         Modifier.fillMaxSize().background(TvColors.Background),
     ) {
@@ -147,13 +152,31 @@ internal fun SettingsWorkspace(
                     key(category) {
                         Column(
                             Modifier.fillMaxSize()
-                                // Keep remote focus inside the content panel; leaving to the
-                                // category rail is handled by the Left key below, and the
-                                // Back button must never receive focus by eviction.
-                                .focusGroup().focusProperties { onExit = { cancelFocusChange() } }
+                                // Keep remote focus inside the content panel: directional
+                                // exits and eviction are cancelled so focus is never thrown
+                                // to the rail or Back button, but programmatic requests
+                                // (the Left key below, entering/leaving subpages) must be
+                                // allowed through or Left can never return to the rail.
+                                .focusGroup().focusProperties {
+                                    onExit = {
+                                        if (SettingsFocusPolicy.shouldCancelContentExit(
+                                                requestedFocusDirection, allowExitToRail,
+                                            )
+                                        ) cancelFocusChange()
+                                        allowExitToRail = false
+                                    }
+                                }
                                 .onPreviewKeyEvent { event ->
                                     if (event.key != Key.DirectionLeft) return@onPreviewKeyEvent false
-                                    if (event.type == KeyEventType.KeyDown) runCatching { focus.category(category).requestFocus() }
+                                    if (event.type == KeyEventType.KeyDown) {
+                                        allowExitToRail = true
+                                        runCatching { focus.category(category).requestFocus() }
+                                        // Disarm if the request never reached onExit.
+                                        focusScope.launch {
+                                            kotlinx.coroutines.delay(600)
+                                            allowExitToRail = false
+                                        }
+                                    }
                                     true
                                 }
                                 .verticalScroll(rememberScrollState())
