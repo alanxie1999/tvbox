@@ -32,7 +32,7 @@ class OcrModelPackTest {
         val pack = OcrModelPack("arm64-v8a", "ocr-model-arm64-v8a.zip", 10_485_760L, "abc")
         assertTrue(OcrModelState.NotDownloaded.displayText(pack).contains("10.0 MB"))
         assertTrue(OcrModelState.Downloading(42).displayText(pack).contains("42%"))
-        assertEquals("本地识别", OcrModelState.Ready.displayText(pack))
+        assertEquals("智能识别模型已就绪", OcrModelState.Ready.displayText(pack))
         assertTrue(OcrModelState.Failed("x").displayText(pack).contains("重试"))
         assertTrue(OcrModelState.Unsupported.displayText(null).contains("不支持"))
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -74,6 +75,13 @@ internal fun PlayerSettingsSidebar(
     val ocrModelState by com.tvbox.app.data.OcrModelManager.state.collectAsState()
     val ocrModelStateText =
         ocrModelState.displayText(com.tvbox.app.data.OcrModelManager.pack)
+    LaunchedEffect(panel, topAdMaskMode) {
+        if (panel == PlayerPanel.Picture &&
+            topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Smart
+        ) {
+            com.tvbox.app.data.OcrModelManager.ensureDownloaded(sidebarContext)
+        }
+    }
     val source = sources[sourceIndex]
     val episodeTitle = source.episodes.getOrNull(episodeIndex)?.title.orEmpty()
     val introSeconds = introSkip.effectiveSeconds(PlaybackSkipPart.Intro)
@@ -169,6 +177,34 @@ internal fun PlayerSettingsSidebar(
                                     }
                                     onTopAdMask(mode, topAdMaskHeightPercent)
                                 },
+                            )
+                        }
+                        // Resident model status: the smart row's value alone is
+                        // easy to miss/truncate, so progress gets its own row.
+                        PlaybackSettingsRow(
+                            title = "智能识别模型",
+                            value = ocrModelStateText,
+                            selected = false,
+                            valueMaxLines = 2,
+                            onClick = {
+                                com.tvbox.app.data.OcrModelManager
+                                    .ensureDownloaded(sidebarContext)
+                            },
+                        )
+                        (ocrModelState as? com.tvbox.app.domain.OcrModelState.Downloading)
+                            ?.let { downloading ->
+                                LinearProgressIndicator(
+                                    progress = { downloading.progressPercent / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                                    color = SidebarAccent,
+                                )
+                            }
+                        if (ocrModelState == com.tvbox.app.domain.OcrModelState.Verifying) {
+                            LinearProgressIndicator(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                                color = SidebarAccent,
                             )
                         }
                         if (topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Manual) {

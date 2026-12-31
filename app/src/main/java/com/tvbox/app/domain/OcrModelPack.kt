@@ -51,10 +51,14 @@ sealed interface OcrModelState {
 
 fun OcrModelState.displayText(pack: OcrModelPack?): String = when (this) {
     OcrModelState.NotDownloaded ->
-        if (pack != null) "需下载识别模型（约 ${pack.sizeMb} MB）" else "需下载识别模型"
-    is OcrModelState.Downloading -> "识别模型下载中 $progressPercent%"
-    OcrModelState.Verifying -> "识别模型校验中"
-    OcrModelState.Ready -> "本地识别"
-    is OcrModelState.Failed -> "模型下载失败，点击重试"
+        if (pack != null) {
+            "智能识别模型未下载（约 ${pack.sizeMb} MB），点击下载"
+        } else {
+            "智能识别模型未下载，点击下载"
+        }
+    is OcrModelState.Downloading -> "正在下载识别模型… $progressPercent%"
+    OcrModelState.Verifying -> "正在校验识别模型…"
+    OcrModelState.Ready -> "智能识别模型已就绪"
+    is OcrModelState.Failed -> "下载失败，点击重试"
     OcrModelState.Unsupported -> "此设备不支持智能识别"
 }

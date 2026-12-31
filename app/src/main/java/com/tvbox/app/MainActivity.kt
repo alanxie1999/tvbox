@@ -133,6 +133,30 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(orientation) {
                 if (orientation != null && requestedOrientation != orientation) requestedOrientation = orientation
             }
+            // Every cold start: if smart mask was left on (possibly by an
+            // older build that never downloaded the model), check the model
+            // is installed and download it now with a visible prompt instead
+            // of silently doing nothing until playback. Already-installed
+            // models are a no-op in ensureDownloaded.
+            LaunchedEffect(state.appSettingsLoaded, state.appSettings.topAdMaskMode) {
+                if (!state.appSettingsLoaded) return@LaunchedEffect
+                com.tvbox.app.data.OcrModelManager.refresh(this@MainActivity)
+                if (state.appSettings.topAdMaskMode ==
+                    com.tvbox.app.domain.TopAdMaskMode.Smart &&
+                    com.tvbox.app.data.OcrModelManager.state.value !=
+                    com.tvbox.app.domain.OcrModelState.Ready &&
+                    com.tvbox.app.data.OcrModelManager.state.value !=
+                    com.tvbox.app.domain.OcrModelState.Unsupported
+                ) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "智能识别模型未安装，正在自动下载…",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    com.tvbox.app.data.OcrModelManager
+                        .ensureDownloaded(this@MainActivity)
+                }
+            }
             TVBoxTheme(
                 theme = state.appSettings.theme,
                 fontScale = state.appSettings.fontScale,

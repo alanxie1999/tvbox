@@ -72,6 +72,15 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
     }
     var category by remember { mutableStateOf(if (fromAi) SettingsCategory.Ai else SettingsCategory.Appearance) }
     var advancedPlayback by remember { mutableStateOf(false) }
+    // Smart mode may have been enabled in an earlier version/session: entering
+    // the advanced page must start the model download, not only selecting it.
+    LaunchedEffect(advancedPlayback, settings.topAdMaskMode) {
+        if (advancedPlayback &&
+            settings.topAdMaskMode == com.tvbox.app.domain.TopAdMaskMode.Smart
+        ) {
+            com.tvbox.app.data.OcrModelManager.ensureDownloaded(context)
+        }
+    }
     var editor by remember { mutableStateOf<SettingsEditor?>(null) }
     val dismiss = { editor = null }
     val openAiEditor = { if (mobile) editor = SettingsEditor.MobileAi else actions.openAiConfigDialog() }
@@ -364,6 +373,10 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                         enabled = state.appSettingsLoaded,
                     ) { editor = SettingsEditor.TopAdMaskMode }
                     SettingsDivider()
+                    OcrModelStatusRow(ocrModelState, ocrModelStateText) {
+                        com.tvbox.app.data.OcrModelManager.ensureDownloaded(context)
+                    }
+                    SettingsDivider()
                     SettingsRow(
                         "遮罩高度", "${settings.topAdMaskHeightPercent}%",
                         enabled = state.appSettingsLoaded,
@@ -602,6 +615,58 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
         onBack = backFromCategory,
         content = settingsContent,
     )
+}
+
+/**
+ * Resident smart-model status under the top-mask row. The choices dialog
+ * closes as soon as smart mode is picked, so download progress must live
+ * on the settings list itself. Focusable/clickable on TV and touch alike.
+ */
+@Composable
+private fun OcrModelStatusRow(
+    state: com.tvbox.app.domain.OcrModelState,
+    text: String,
+    onClick: () -> Unit,
+) {
+    val downloading = state as? com.tvbox.app.domain.OcrModelState.Downloading
+    val verifying = state == com.tvbox.app.domain.OcrModelState.Verifying
+    val failed = state is com.tvbox.app.domain.OcrModelState.Failed
+    Column {
+        SettingsRowContent(
+            "智能识别模型", text,
+            enabled = state != com.tvbox.app.domain.OcrModelState.Unsupported,
+            input = Modifier.clickable(
+                enabled = state != com.tvbox.app.domain.OcrModelState.Unsupported,
+                role = Role.Button, onClick = onClick,
+            ),
+            valueMaxLines = 2,
+        ) {
+            Text(
+                when {
+                    downloading != null || verifying -> "…"
+                    failed -> "重试"
+                    state == com.tvbox.app.domain.OcrModelState.Ready -> "✓"
+                    else -> "下载"
+                },
+                Modifier.clearAndSetSemantics { },
+                color = if (failed) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
+            )
+        }
+        if (downloading != null) {
+            LinearProgressIndicator(
+                progress = { downloading.progressPercent / 100f },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        } else if (verifying) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
 }
 
 @Composable
