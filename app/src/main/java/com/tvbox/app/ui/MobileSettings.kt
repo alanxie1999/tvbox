@@ -24,7 +24,7 @@ import com.tvbox.app.ui.theme.TvColors
 
 internal enum class MobileSettingsPage(val label: String, val category: SettingsCategory) {
     Appearance("设备与外观", SettingsCategory.Appearance),
-    Playback("播放", SettingsCategory.Playback),
+    Playback("播放高级设置", SettingsCategory.Playback),
     Video("影视源", SettingsCategory.Video),
     Television("电视源", SettingsCategory.Television),
     Ai("大模型", SettingsCategory.Ai),

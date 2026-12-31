@@ -230,7 +230,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
             "顶部遮罩高度", com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS,
             settings.topAdMaskHeightPercent, { "$it%" }, dismiss,
             onSelect = { percent -> actions.updateTopAdMask(com.tvbox.app.domain.TopAdMaskMode.Manual, percent) },
-            description = "在视频顶部盖一条不透明黑条，挡住烧录的跑马灯广告；会同时挡住顶部画面内容。选择高度后遮罩自动开启，播放中也可在播放设置里开关。",
+            description = "在视频顶部盖一条不透明黑条，挡住烧录的跑马灯广告；会同时挡住顶部画面内容。选择高度后遮罩自动开启，播放中也可在播放高级设置里开关。",
         )
         SettingsEditor.TopAdMaskMode -> SettingsChoices(
             "广告遮罩", com.tvbox.app.domain.TopAdMaskMode.entries,
@@ -398,7 +398,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     SettingsDivider()
                     SettingsRow("线路质量统计", "查看") { editor = SettingsEditor.Statistics }
                     Spacer(Modifier.height(12.dp))
-                    SettingsRow("返回播放设置") { advancedPlayback = false }
+                    SettingsRow("返回播放高级设置") { advancedPlayback = false }
                 } else {
                     SettingsSectionLabel("画面显示")
                     SettingsSwitchRow(
@@ -431,7 +431,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                     Spacer(Modifier.height(12.dp))
                     SettingsDivider()
                     SettingsRow(
-                        "高级播放设置", "解码、去广告、线路统计",
+                        "播放高级设置", "解码、去广告、线路统计",
                         modifier = Modifier.focusRequester(advancedEntryFocus), valueMaxLines = 2,
                     ) { advancedPlayback = true }
                 }
@@ -583,7 +583,7 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
             }
         }
     }
-    val title = if (advancedPlayback) "高级播放设置" else activeMobilePage?.label ?: category.label
+    val title = if (advancedPlayback) "播放高级设置" else activeMobilePage?.label ?: category.label
     if (mobile) MobileSettingsDetail(title, backFromCategory, settingsContent)
     else SettingsWorkspace(
         category = category,

@@ -117,7 +117,7 @@ internal fun PlayerSettingsSidebar(
                     SidebarButton(
                         text = "‹",
                         onClick = backToSettings,
-                        modifier = Modifier.width(40.dp).semantics { contentDescription = "返回播放设置" },
+                        modifier = Modifier.width(40.dp).semantics { contentDescription = "返回播放高级设置" },
                     )
                 } else {
                     Spacer(Modifier.width(4.dp))
@@ -454,7 +454,7 @@ private fun SidebarButton(
 
 private val PlayerPanel.settingsTitle: String
     get() = when (this) {
-        PlayerPanel.None, PlayerPanel.Settings -> "播放设置"
+        PlayerPanel.None, PlayerPanel.Settings -> "播放高级设置"
         PlayerPanel.Picture -> "画面"
         PlayerPanel.Intro -> "片头"
         PlayerPanel.Outro -> "片尾"

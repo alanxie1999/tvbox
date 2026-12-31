@@ -43,7 +43,7 @@ import kotlinx.coroutines.launch
 
 internal enum class SettingsCategory(val label: String, val iconPath: String) {
     Appearance("设备与外观", "M3 4h18v13H3ZM12 17v4m-4 0h8"),
-    Playback("播放", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM10 8l6 4-6 4Z"),
+    Playback("播放高级设置", "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM10 8l6 4-6 4Z"),
     Video("影视源", "M3 4h18v16H3ZM7 4v16M17 4v16M3 12h4m10 0h4"),
     Television("电视源", "M3 8h18v12H3ZM7 3l5 5 5-5M17 12v1m0 3v1"),
     Ai("大模型", "M11 2l2.4 6.6L20 11l-6.6 2.4L11 20l-2.4-6.6L2 11l6.6-2.4ZM20 16v6m-3-3h6"),
