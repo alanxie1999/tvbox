@@ -47,7 +47,7 @@ import com.tvbox.app.domain.VideoDecoderMode
 private const val OPEN_SOURCE_PROJECT_URL = "https://github.com/alanxie1999/tvbox"
 
 private enum class SettingsEditor {
-    Device, Theme, Font, Intro, Outro, PlaybackBuffer, Decoder, Statistics, ClearStatistics, Provider, VideoSources,
+    Device, Theme, Font, Intro, Outro, PlaybackBuffer, Decoder, Statistics, ClearStatistics, Provider, VideoSources, TopAdMaskHeight, TopAdMaskMode, BottomAdMaskHeight,
     VideoSourceUpdateUrl, LiveSourceUpdateUrl,
     MobileVideoApi, MobileAi,
 }
@@ -211,6 +211,32 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
             optionDetail = VideoDecoderMode::description,
             description = "下次进入播放页时生效。",
         )
+        SettingsEditor.TopAdMaskHeight -> SettingsChoices(
+            "遮罩高度", com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS,
+            settings.topAdMaskHeightPercent, { "$it%" }, dismiss,
+            onSelect = { percent -> actions.updateTopAdMask(com.tvbox.app.domain.TopAdMaskMode.Manual, percent) },
+            description = "在视频顶部盖一条不透明黑条，挡住烧录的跑马灯广告；会同时挡住顶部画面内容。选择高度后遮罩自动开启，播放中也可在播放设置里开关。",
+        )
+        SettingsEditor.TopAdMaskMode -> SettingsChoices(
+            "顶部广告遮罩", com.tvbox.app.domain.TopAdMaskMode.entries,
+            settings.topAdMaskMode, { it.displayName }, dismiss,
+            onSelect = { mode -> actions.updateTopAdMask(mode, settings.topAdMaskHeightPercent) },
+            optionDetail = { mode ->
+                when (mode) {
+                    com.tvbox.app.domain.TopAdMaskMode.Off -> "不遮挡顶部画面"
+                    com.tvbox.app.domain.TopAdMaskMode.Manual -> "始终盖住顶部 ${settings.topAdMaskHeightPercent}%"
+                    com.tvbox.app.domain.TopAdMaskMode.Smart ->
+                        "播放中本地识别顶部跑马灯广告，命中才自动盖住；不上传画面"
+                }
+            },
+            description = "遮罩会同时挡住顶部画面内容。智能检测只在本机识别，不上传。",
+        )
+        SettingsEditor.BottomAdMaskHeight -> SettingsChoices(
+            "底部遮罩高度", com.tvbox.app.domain.TOP_AD_MASK_HEIGHT_PERCENTS,
+            settings.bottomAdMaskHeightPercent, { "$it%" }, dismiss,
+            onSelect = { percent -> actions.updateBottomAdMask(true, percent) },
+            description = "在视频底部盖一条不透明黑条，挡住底部烧录跑马灯；会同时挡住底部字幕。智能检测模式下底部自动判断，不用手动开。",
+        )
         SettingsEditor.Provider -> SettingsChoices(
             "服务商", AiProviders.all, provider, { it.name }, dismiss,
             onSelect = { actions.updateAiProvider(it.id) },
@@ -320,6 +346,27 @@ internal fun SettingsScreen(state: TvBoxUiState, actions: TvBoxViewModel) {
                         "去广告（实验）", settings.experimentalAdSkipEnabled, actions::updateExperimentalAdSkip,
                         modifier = contentEntry,
                     )
+                    SettingsDivider()
+                    SettingsRow(
+                        "顶部广告遮罩", settings.topAdMaskMode.displayName,
+                        enabled = state.appSettingsLoaded,
+                    ) { editor = SettingsEditor.TopAdMaskMode }
+                    SettingsDivider()
+                    SettingsRow(
+                        "遮罩高度", "${settings.topAdMaskHeightPercent}%",
+                        enabled = state.appSettingsLoaded,
+                    ) { editor = SettingsEditor.TopAdMaskHeight }
+                    SettingsDivider()
+                    SettingsSwitchRow(
+                        "底部广告遮罩（手动）", settings.bottomAdMaskEnabled,
+                        { enabled -> actions.updateBottomAdMask(enabled, settings.bottomAdMaskHeightPercent) },
+                        enabled = state.appSettingsLoaded,
+                    )
+                    SettingsDivider()
+                    SettingsRow(
+                        "底部遮罩高度", "${settings.bottomAdMaskHeightPercent}%",
+                        enabled = state.appSettingsLoaded,
+                    ) { editor = SettingsEditor.BottomAdMaskHeight }
                     SettingsDivider()
                     SettingsRow("视频解码方式", settings.videoDecoderMode.displayName, enabled = state.appSettingsLoaded) {
                         editor = SettingsEditor.Decoder

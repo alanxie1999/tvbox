@@ -44,7 +44,6 @@ private val provenHomeFilters = mapOf(
     "https://www.mdzyapi.com/api.php/provide/vod/" to HomeFilterSupport(year = true),
     "https://hhzyapi.com/api.php/provide/vod/" to HomeFilterSupport(year = true),
     "https://subocj.com/api.php/provide/vod/" to HomeFilterSupport(year = true),
-    "https://api.maoyanapi.top/api.php/provide/vod/" to HomeFilterSupport(year = true),
     "https://caiji.maotaizy.cc/api.php/provide/vod/" to HomeFilterSupport(year = true),
     "https://iqiyizyapi.com/api.php/provide/vod/" to HomeFilterSupport(year = true),
     "https://ckzy.me/api.php/provide/vod/" to HomeFilterSupport(year = true),

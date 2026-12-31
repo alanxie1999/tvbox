@@ -684,16 +684,19 @@ class MovieRepositoryTest {
     fun removedDefaultSourcesAreFilteredFromBuiltInAndRemoteCatalogButNotCustom() {
         val keep = line("keep")
         val repo = repository(
-            listOf(keep, line("hongniu"), line("mdzy"), line("xinlangaa"), line("JL"), line("jl")),
+            listOf(keep, line("hongniu"), line("mdzy"), line("xinlangaa"), line("JL"), line("jl"), line("myzy")),
             emptyMap(),
         )
         assertEquals(listOf(keep), repo.apiLines)
         // 远程目录再次下发这三个源时仍被过滤
-        repo.replaceDefaultApiLines(listOf(keep, line("hongniu"), line("mdzy"), line("xinlangaa"), line("JL"), line("jl")))
+        repo.replaceDefaultApiLines(listOf(keep, line("hongniu"), line("mdzy"), line("xinlangaa"), line("JL"), line("jl"), line("myzy")))
         assertEquals(listOf(keep), repo.apiLines)
         // 用户手动添加的同 id 自定义源不过滤
         val userHongniu = line("hongniu")
         repo.updateCustomApiLines(listOf(userHongniu))
+        assertEquals(listOf(keep, userHongniu), repo.apiLines)
+        // 猫眼已下线：已保存的自定义源里残留的 myzy 也过滤
+        repo.updateCustomApiLines(listOf(line("myzy"), userHongniu))
         assertEquals(listOf(keep, userHongniu), repo.apiLines)
     }
 

@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -137,6 +139,53 @@ fun PlayerScreen(
     }
     val diagnostics = requireNotNull(rememberPlaybackDiagnostics(player, decoders))
     val adSkipEnabled = state.appSettings.experimentalAdSkipEnabled
+    var playerViewRef by remember { mutableStateOf<View?>(null) }
+    val topAdMaskMode = state.appSettings.topAdMaskMode
+    val playbackKeyForMask = state.currentPlaybackKey()
+    var smartMaskPercent by remember(playbackKeyForMask, topAdMaskMode) {
+        mutableStateOf<Int?>(null)
+    }
+    var smartBottomMaskPercent by remember(playbackKeyForMask, topAdMaskMode) {
+        mutableStateOf<Int?>(null)
+    }
+    // Smart mask: OCR the top strip locally; two consecutive marquee hits
+    // turn the mask on for the rest of this playback (marquees persist, and
+    // OCR misses on scrolling text must not flicker it off). Changing
+    // episode/source resets via the playback key. Dense checks for the
+    // first two minutes, sparse afterwards.
+    LaunchedEffect(topAdMaskMode, playbackKeyForMask) {
+        if (topAdMaskMode != com.tvbox.app.domain.TopAdMaskMode.Smart) return@LaunchedEffect
+        val detector = com.tvbox.app.data.TopAdMaskDetector()
+        try {
+            var consecutiveHits = 0
+            var consecutiveBottomHits = 0
+            var elapsedMs = 0L
+            while (true) {
+                val intervalMs = if (elapsedMs < 120_000L) 5_000L else 30_000L
+                delay(intervalMs)
+                elapsedMs += intervalMs
+                if (smartMaskPercent != null && smartBottomMaskPercent != null) continue
+                val view = playerViewRef ?: continue
+                val (hit, bottomHit) = detector.detectOnce(view)
+                if (hit != null) {
+                    consecutiveHits++
+                    if (consecutiveHits >= 2 && smartMaskPercent == null) smartMaskPercent = hit
+                } else {
+                    consecutiveHits = 0
+                }
+                if (bottomHit != null) {
+                    consecutiveBottomHits++
+                    if (consecutiveBottomHits >= 2 && smartBottomMaskPercent == null) {
+                        smartBottomMaskPercent = bottomHit
+                    }
+                } else {
+                    consecutiveBottomHits = 0
+                }
+            }
+        } finally {
+            detector.close()
+        }
+    }
     val mediaSourceFactory = remember(context, adSkipEnabled) { MidrollMediaSourceFactory(context, adSkipEnabled) }
     val playbackSources = remember(mediaSourceFactory, movie.apiLineId, movie.id, state.playerSourceIndex, source.episodes) {
         source.episodes.mapIndexed { index, item ->
@@ -973,9 +1022,50 @@ fun PlayerScreen(
             update = {
                 it.player = player
                 it.resizeMode = state.appSettings.videoScaleMode.toPlayerResizeMode()
+                playerViewRef = it
             },
             modifier = Modifier.fillMaxSize(),
         )
+        val activeMaskPercent = when (topAdMaskMode) {
+            com.tvbox.app.domain.TopAdMaskMode.Manual -> state.appSettings.topAdMaskHeightPercent
+            com.tvbox.app.domain.TopAdMaskMode.Smart -> smartMaskPercent
+            com.tvbox.app.domain.TopAdMaskMode.Off -> null
+        }
+        if (activeMaskPercent != null) {
+            // Opaque bar over burned-in marquee ads at the top of the frame.
+            // Drawn above the video but below clock/controls, so subtitles
+            // and the progress bar at the bottom are unaffected. It also
+            // covers whatever programme content is at the very top.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(
+                        com.tvbox.app.domain.normalizedTopAdMaskHeightPercent(
+                            activeMaskPercent,
+                        ) / 100f,
+                    )
+                    .background(androidx.compose.ui.graphics.Color.Black),
+            )
+        }
+        val activeBottomMaskPercent = when (topAdMaskMode) {
+            com.tvbox.app.domain.TopAdMaskMode.Smart -> smartBottomMaskPercent
+            else -> state.appSettings.bottomAdMaskHeightPercent
+                .takeIf { state.appSettings.bottomAdMaskEnabled }
+        }
+        if (activeBottomMaskPercent != null) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxHeight(
+                        com.tvbox.app.domain.normalizedTopAdMaskHeightPercent(
+                            activeBottomMaskPercent,
+                        ) / 100f,
+                    )
+                    .background(androidx.compose.ui.graphics.Color.Black),
+            )
+        }
         if (state.appSettings.showPlaybackClock && controlsPanel == PlayerPanel.None) {
             PlaybackBeijingClock(
                 modifier = Modifier
@@ -1019,6 +1109,16 @@ fun PlayerScreen(
                 },
                 onCycleSpeed = { cyclePlaybackSpeed(); controlsInteraction++ },
                 onVideoScale = { mode -> actions.updateVideoScaleMode(mode); controlsInteraction++ },
+                topAdMaskMode = state.appSettings.topAdMaskMode,
+                topAdMaskHeightPercent = state.appSettings.topAdMaskHeightPercent,
+                onTopAdMask = { mode, percent ->
+                    actions.updateTopAdMask(mode, percent); controlsInteraction++
+                },
+                bottomAdMaskEnabled = state.appSettings.bottomAdMaskEnabled,
+                bottomAdMaskHeightPercent = state.appSettings.bottomAdMaskHeightPercent,
+                onBottomAdMask = { enabled, percent ->
+                    actions.updateBottomAdMask(enabled, percent); controlsInteraction++
+                },
                 onSeek = { position ->
                     bufferMonitor.onSeekStarted(SystemClock.elapsedRealtime())
                     player.seekTo(position)

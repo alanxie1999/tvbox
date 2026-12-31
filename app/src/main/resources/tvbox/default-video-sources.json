@@ -108,13 +108,6 @@
       ]
     },
     {
-      "id": "myzy",
-      "name": "猫眼",
-      "baseUrls": [
-        "https://api.maoyanapi.top/api.php/provide/vod/"
-      ]
-    },
-    {
       "id": "jinyingzy",
       "name": "金鹰点播",
       "baseUrls": [

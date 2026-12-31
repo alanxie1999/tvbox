@@ -141,9 +141,11 @@ class HlsMidrollTest {
 
     @Test fun headTailAndOutOfRangeGroupsAreNotCandidates() {
         val clip = parts("/advert/clip", 3)
-        // Repeated clip at head and tail only: no mid-programme candidate is confirmed.
+        // Repeated clip at head is now confirmed (strong signal); the tail
+        // repeat is still never skipped.
         val headTail = vod(clip, parts("main", 2), parts("other", 2), clip)
-        assertTrue(HlsMidroll.candidates(base, headTail).none { it.confirmedByPlaylist })
+        val headTailCandidates = HlsMidroll.candidates(base, headTail)
+        assertEquals(listOf(0L), headTailCandidates.filter { it.confirmedByPlaylist }.map { it.startMs })
         // Strong signals (separate directory here) now widen to 1 segment / <=60s:
         // 40s, one 4s segment and 13 x 2s all confirm.
         assertTrue(HlsMidroll.candidates(base, vod(parts("main", 2), parts("/advert/clip", 10), parts("finish", 2)))
@@ -290,10 +292,15 @@ class HlsMidrollTest {
         assertEquals(108_000L, HlsMidroll.candidates(base, long).single().endMs)
         val tooLong = long.replace("CUE-OUT:100", "CUE-OUT:124").replace(parts("clip", 25), parts("clip", 31))
         assertTrue(HlsMidroll.candidates(base, tooLong).isEmpty())
-        // Head/tail marked ranges are not skipped.
+        // Explicitly marked head range is skipped; marked tail range is not.
         val head = "#EXTM3U\n#EXT-X-CUE-OUT:12\n" + parts("clip", 3) +
             "\n#EXT-X-CUE-IN\n" + parts("main", 2) + "\n#EXT-X-ENDLIST\n"
-        assertTrue(HlsMidroll.candidates(base, head).isEmpty())
+        val headCandidate = HlsMidroll.candidates(base, head).single()
+        assertEquals(0L, headCandidate.startMs)
+        assertEquals(12_000L, headCandidate.endMs)
+        val tail = "#EXTM3U\n" + parts("main", 2) +
+            "\n#EXT-X-CUE-OUT:12\n" + parts("clip", 3) + "\n#EXT-X-CUE-IN\n#EXT-X-ENDLIST\n"
+        assertTrue(HlsMidroll.candidates(base, tail).isEmpty())
     }
 
     @Test fun daterangeScte35MarkersAndEabnIgnored() {
@@ -351,6 +358,79 @@ class HlsMidrollTest {
         // the probe-only cap, so it is not even a candidate.
         val playlist = vod(parts("main", 2), parts("recap", 10), parts("finish", 2))
         assertTrue(HlsMidroll.candidates(base, playlist).isEmpty())
+    }
+
+    @Test fun headAdSkipsOnlyOnStrongSignal() {
+        // CK-like: head clip repeats as a mid-roll, separate directory.
+        val clip = parts("/advert/clip", 3)
+        val playlist = vod(clip, parts("main", 2), parts("other", 2), clip, parts("finish", 2))
+        val candidates = HlsMidroll.candidates(base, playlist)
+        assertEquals(listOf(0L, 28_000L), candidates.filter { it.confirmedByPlaylist }.map { it.startMs })
+        // Playback at position 0 seeks past the head ad, without retrying.
+        val playback = HlsMidrollSession(OkHttpClient())
+        val durationMs = 48_000L
+        playback.observe(base, playlist.toByteArray(), durationMs * 1_000)
+        assertEquals(12_000L, playback.skipTarget(0L, durationMs, 1_000L))
+        assertNull(playback.skipTarget(0L, durationMs, 1_500L))
+        // Separate-directory head group alone is a strong signal.
+        val separate = vod(parts("/advert/clip", 3), parts("main", 2), parts("finish", 2))
+        assertEquals(0L, HlsMidroll.candidates(base, separate).single { it.confirmedByPlaylist }.startMs)
+        // Same-directory head group with no signal: opening is never eaten.
+        val plain = vod(parts("opening", 3), parts("main", 2), parts("finish", 2))
+        assertTrue(HlsMidroll.candidates(base, plain).none { it.startMs == 0L })
+    }
+
+    @Test fun encryptionMismatchConfirmsSameDirectoryGroup() {
+        // 360-like: clear ad group inside an AES-128 programme, same directory.
+        val playlist = vod(
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("main", 2),
+            "#EXT-X-KEY:METHOD=NONE\n" + parts("clip", 3),
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("finish", 2),
+        )
+        assertTrue(HlsMidroll.candidates(base, playlist).single().confirmedByPlaylist)
+        // Reverse: encrypted group inside a clear programme.
+        val reverse = vod(
+            parts("main", 2),
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("clip", 3),
+            "#EXT-X-KEY:METHOD=NONE\n" + parts("finish", 2),
+        )
+        assertTrue(HlsMidroll.candidates(base, reverse).single().confirmedByPlaylist)
+        // Head clear group before an AES programme also confirms.
+        val head = vod(
+            parts("/advert/clip", 3),
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("main", 2),
+            parts("finish", 2),
+        )
+        assertEquals(0L, HlsMidroll.candidates(base, head).single { it.confirmedByPlaylist }.startMs)
+    }
+
+    @Test fun keyRotationDoesNotConfirmByEncryption() {
+        // KEY URI rotation with the same method is not a mismatch.
+        val uriRotation = vod(
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("main", 2),
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/b\"\n" + parts("clip", 3),
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/c\"\n" + parts("finish", 2),
+        )
+        assertTrue(HlsMidroll.candidates(base, uriRotation).none { it.confirmedByPlaylist })
+        // Programme-side method change: neighbours disagree, no confirmation.
+        val methodChange = vod(
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/a\"\n" + parts("main", 2),
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"keys/b\"\n" + parts("clip", 3),
+            "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"keys/c\"\n" + parts("finish", 2),
+        )
+        assertTrue(HlsMidroll.candidates(base, methodChange).none { it.confirmedByPlaylist })
+    }
+
+    @Test fun denseDiscontinuityWeakCandidatesAreCapped() {
+        // Ruyi-like: a discontinuity every 20s, all in one directory.
+        val groups = (0 until 60).map { parts("seg$it-", 5) }
+        val playlist = vod(*groups.toTypedArray())
+        val candidates = HlsMidroll.candidates(base, playlist)
+        assertTrue(candidates.none { it.confirmedByPlaylist })
+        assertTrue("weak=${candidates.size}", candidates.size <= 16)
+        // A single same-directory mid-roll (Feifan-like) is still probed.
+        val single = vod(parts("main", 2), parts("break", 2), parts("after", 2))
+        assertEquals(1, HlsMidroll.candidates(base, single).size)
     }
 
     private fun parts(stem: String, count: Int): String =

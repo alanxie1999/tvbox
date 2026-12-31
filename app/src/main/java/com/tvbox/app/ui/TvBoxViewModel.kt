@@ -1581,6 +1581,34 @@ class TvBoxViewModel(
         _state.update { it.copy(appSettings = settings) }
     }
 
+    fun updateTopAdMask(mode: com.tvbox.app.domain.TopAdMaskMode, heightPercent: Int) {
+        val current = _state.value
+        if (!current.appSettingsLoaded) return
+        val percent = com.tvbox.app.domain.normalizedTopAdMaskHeightPercent(heightPercent)
+        if (current.appSettings.topAdMaskMode == mode &&
+            current.appSettings.topAdMaskHeightPercent == percent) return
+        val settings = current.appSettings.copy(
+            topAdMaskMode = mode,
+            topAdMaskHeightPercent = percent,
+        )
+        saveSettings(settings)
+        _state.update { it.copy(appSettings = settings) }
+    }
+
+    fun updateBottomAdMask(enabled: Boolean, heightPercent: Int) {
+        val current = _state.value
+        if (!current.appSettingsLoaded) return
+        val percent = com.tvbox.app.domain.normalizedTopAdMaskHeightPercent(heightPercent)
+        if (current.appSettings.bottomAdMaskEnabled == enabled &&
+            current.appSettings.bottomAdMaskHeightPercent == percent) return
+        val settings = current.appSettings.copy(
+            bottomAdMaskEnabled = enabled,
+            bottomAdMaskHeightPercent = percent,
+        )
+        saveSettings(settings)
+        _state.update { it.copy(appSettings = settings) }
+    }
+
     fun updateMp2Audio(enabled: Boolean) {
         val current = _state.value
         if (!current.appSettingsLoaded || current.appSettings.mp2AudioEnabled == enabled) return

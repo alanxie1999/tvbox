@@ -129,6 +129,9 @@ class DefaultMovieRepository(
 
     override fun updateCustomApiLines(customApiLines: List<ApiLine>) {
         this.customApiLines = customApiLines
+            // 猫眼 (myzy) 已下线：已保存的自定义源里若残留也一并过滤，
+            // 避免升级后仍出现；其他已删除默认源的手动自定义不受影响。
+            .filter { it.id != "myzy" }
             .filter { it.id.isNotBlank() && it.name.isNotBlank() && it.baseUrls.isNotEmpty() }
             .distinctBy { it.id }
     }
@@ -671,7 +674,7 @@ class DefaultMovieRepository(
     }
 
     private companion object {
-        val REMOVED_DEFAULT_SOURCE_IDS = setOf("hongniu", "mdzy", "xinlangaa", "JL", "jl")
+        val REMOVED_DEFAULT_SOURCE_IDS = setOf("hongniu", "mdzy", "xinlangaa", "JL", "jl", "myzy")
         const val MAX_PARALLEL_SOURCE_REQUESTS = 3
         const val SEARCH_TIMEOUT_MS = 3_000L
         const val DETAIL_SOURCE_TIMEOUT_MS = 4_000L

@@ -11,24 +11,32 @@ internal data class MidrollSegment(
     val uri: URI,
     val durationUs: Long,
     val encrypted: Boolean,
-)
+    val keyMethod: String? = null,
+) {
+    /** Encryption category for mismatch checks; KEY URI rotation keeps it. */
+    val encryptionCategory: String get() = if (encrypted) keyMethod ?: "ENCRYPTED" else "NONE"
+}
 
 internal data class MidrollCandidate(
     val startUs: Long,
     val endUs: Long,
-    val before: MidrollSegment,
+    val before: MidrollSegment?,
     val segments: List<MidrollSegment>,
-    val after: MidrollSegment,
+    val after: MidrollSegment?,
     val confirmedByPlaylist: Boolean,
 ) {
     val startMs get() = (startUs + 999) / 1_000
     val endMs get() = (endUs + 999) / 1_000
 
     fun confirmsWith(header: (MidrollSegment) -> HlsVideoHeader?): Boolean {
-        val beforeHeader = header(before) ?: return false
-        val afterHeader = header(after) ?: return false
+        // Head candidates have no preceding programme segment and are only
+        // ever playlist-confirmed, so the probe never applies to them.
+        val beforeSegment = before ?: return false
+        val afterSegment = after ?: return false
+        val beforeHeader = header(beforeSegment) ?: return false
+        val afterHeader = header(afterSegment) ?: return false
         if (!beforeHeader.sameEncoding(afterHeader)) return false
-        if (!beforeHeader.follows(afterHeader, before.durationUs)) return false
+        if (!beforeHeader.follows(afterHeader, beforeSegment.durationUs)) return false
         val first = header(segments.first()) ?: return false
         val firstPts = first.pts90k
         // The programme resumes seamlessly after the group, so the group is foreign
@@ -60,6 +68,11 @@ internal object HlsMidroll {
     private const val MAX_STRONG_SEGMENTS = 30
     // Explicit CUE/SCTE-35 markers are authoritative, so they may span longer.
     private const val MAX_EXPLICIT_AD_US = 120_000_000L
+    // Dense-discontinuity playlists (a discontinuity every ~20s, all in one
+    // directory) yield ~100 weak probe candidates; probing each costs several
+    // range requests per group. Cap weak candidates per playlist and sample
+    // them evenly; playlist-confirmed candidates are never capped.
+    private const val MAX_WEAK_PROBE_CANDIDATES = 16
     private val injectMarker = Regex("""#\s*ppvod-ad-injected\s+v1""", RegexOption.IGNORE_CASE)
     private val methodPattern = Regex("""(?:^|,)METHOD=([^,]+)""")
     // Ordered segment URLs and durations of ad-only clips confirmed from decoded frames.
@@ -101,7 +114,7 @@ internal object HlsMidroll {
         var startUs = 0L
         var endUs = 0L
         var segmentDurationUs: Long? = null
-        var encrypted = false
+        var keyMethod: String? = null
         var marked = false
         var contMarked = false
         var markerBeforeBoundary = false
@@ -170,8 +183,8 @@ internal object HlsMidroll {
                     }
                 }
                 line.startsWith("#EXT-X-KEY:") -> {
-                    val method = methodPattern.find(line.substringAfter(':'))?.groupValues?.get(1)
-                    encrypted = method != "NONE"
+                    keyMethod = methodPattern.find(line.substringAfter(':'))?.groupValues?.get(1)
+                        ?.trim()?.uppercase()
                 }
                 line.startsWith("#EXTINF:") -> {
                     val seconds = line.substringAfter(':').substringBefore(',').toDoubleOrNull() ?: return emptyList()
@@ -182,7 +195,7 @@ internal object HlsMidroll {
                     val durationUs = segmentDurationUs ?: return emptyList()
                     val uri = runCatching { base.resolve(line) }.getOrNull() ?: return emptyList()
                     if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host == null) return emptyList()
-                    val segment = MidrollSegment(uri, durationUs, encrypted)
+                    val segment = MidrollSegment(uri, durationUs, keyMethod != null && keyMethod != "NONE", keyMethod)
                     segments += segment
                     allSegments += segment
                     segmentStartUs += endUs
@@ -214,8 +227,9 @@ internal object HlsMidroll {
         if (segmentDurationUs != null) return emptyList()
 
         val explicitCandidates = explicitRanges.mapNotNull { range ->
-            // Mid-programme only: head/tail marked ranges are not skipped.
-            if (range.startIndex <= 0 || range.endIndex >= allSegments.size) return@mapNotNull null
+            // Explicitly marked head ranges are skipped; tail ranges are not
+            // (nothing to resume into, and end credits must not be eaten).
+            if (range.endIndex >= allSegments.size) return@mapNotNull null
             if (range.endIndex <= range.startIndex) return@mapNotNull null
             val rangeSegments = allSegments.subList(range.startIndex, range.endIndex)
             val rangeStartUs = segmentStartUs[range.startIndex]
@@ -223,7 +237,7 @@ internal object HlsMidroll {
             if (rangeEndUs - rangeStartUs > MAX_EXPLICIT_AD_US) return@mapNotNull null
             MidrollCandidate(
                 rangeStartUs, rangeEndUs,
-                before = allSegments[range.startIndex - 1],
+                before = allSegments.getOrNull(range.startIndex - 1),
                 segments = rangeSegments.toList(),
                 after = allSegments[range.endIndex],
                 confirmedByPlaylist = true,
@@ -250,28 +264,78 @@ internal object HlsMidroll {
 
         val groupCandidates = groups.mapIndexedNotNull { index, group ->
             val after = groups.getOrNull(index + 1)?.segments?.first() ?: return@mapIndexedNotNull null
-            val before = groups.getOrNull(index - 1)?.segments?.last() ?: return@mapIndexedNotNull null
+            val before = groups.getOrNull(index - 1)?.segments?.last()
+            val isHead = index == 0
             // A whole segment group never repeats verbatim inside one programme, and a
             // short mid-programme group served entirely from a directory (or host) that
             // neither neighbour uses is an inserted clip. Either signal confirms alone.
             val repeatedGroup = isRepeated(group)
-            val neighbourDirectories = setOf(before.uri.directory(), after.uri.directory())
+            val neighbourDirectories = setOfNotNull(before?.uri?.directory(), after.uri.directory())
             val groupDirectories = group.segments.map { it.uri.directory() }.toSet()
             // Guard against confirming a short programme chunk sandwiched between two
             // inserted clips: its directory is the programme's own (seen at the playlist
             // head/tail), and repeated neighbours are insertions, not programme.
-            val programmeDirectories = setOf(
-                groups.first().segments.first().uri.directory(),
-                groups.last().segments.last().uri.directory(),
-            )
-            val neighboursRepeated = listOf(index - 1, index + 1).all { neighbour ->
+            val programmeDirectories = if (isHead) {
+                setOf(groups.last().segments.last().uri.directory())
+            } else {
+                setOf(
+                    groups.first().segments.first().uri.directory(),
+                    groups.last().segments.last().uri.directory(),
+                )
+            }
+            val neighboursRepeated = !isHead && listOf(index - 1, index + 1).all { neighbour ->
                 isRepeated(groups[neighbour])
             }
-            val separateDirectory = groupDirectories.size == 1 && !neighboursRepeated &&
-                groupDirectories.single() !in neighbourDirectories &&
-                groupDirectories.single() !in programmeDirectories
+            // Head groups need more than a different directory: a programme
+            // may legitimately start in one directory and end in another.
+            // Require at least two later groups sharing one programme
+            // directory that the head group does not use.
+            val headSeparateDirectory = isHead && groupDirectories.size == 1 && run {
+                val laterDirectories = groups.drop(1).filter { !isRepeated(it) }.map { later ->
+                    later.segments.map { it.uri.directory() }.toSet()
+                }.filter { it.size == 1 }.map { it.single() }
+                val sharedProgrammeDirectory = laterDirectories.groupingBy { it }.eachCount()
+                    .entries.firstOrNull { it.value >= 2 }?.key
+                sharedProgrammeDirectory != null &&
+                    groupDirectories.single() != sharedProgrammeDirectory
+            }
+            val separateDirectory = if (isHead) headSeparateDirectory else {
+                groupDirectories.size == 1 && !neighboursRepeated &&
+                    groupDirectories.single() !in neighbourDirectories &&
+                    groupDirectories.single() !in programmeDirectories
+            }
+            // Encryption mismatch: the whole group uses one encryption
+            // category (e.g. clear) while the programme on both sides uses
+            // another (e.g. AES-128). KEY URI rotation keeps the category,
+            // and a programme-side method change makes the neighbours
+            // disagree, so neither confirms. For the head group the
+            // following programme majority must agree with the next group.
+            val groupCategories = group.segments.map { it.encryptionCategory }.toSet()
+            // A programme chunk between two inserted clips also mismatches
+            // its neighbours; never confirm a group in the programme's own
+            // directory or sandwiched between repeated (inserted) groups.
+            // Head only: a mid-programme same-directory mismatch is exactly
+            // the inserted-clear-clip case and must still confirm.
+            val inProgrammeDirectory = isHead && groupDirectories.size == 1 &&
+                groupDirectories.single() in programmeDirectories
+            val encryptionMismatch = if (groupCategories.size != 1 || inProgrammeDirectory ||
+                neighboursRepeated
+            ) {
+                false
+            } else if (before != null) {
+                before.encryptionCategory == after.encryptionCategory &&
+                    groupCategories.single() != before.encryptionCategory
+            } else {
+                // Head: at least two later groups must share the following
+                // group's category (the programme mainstream).
+                val laterGroupsWithAfterCategory = groups.drop(1).count { later ->
+                    later.segments.all { it.encryptionCategory == after.encryptionCategory }
+                }
+                groupCategories.single() != after.encryptionCategory &&
+                    laterGroupsWithAfterCategory >= 2
+            }
             val confirmedByPlaylist = repeatedGroup || separateDirectory || group.explicitlyMarked ||
-                group.contMarked ||
+                group.contMarked || encryptionMismatch ||
                 (group.segments.none { it.encrypted } && group.segments.clipFingerprint() in verifiedClips)
             val durationUs = group.endUs - group.startUs
             val inRange = if (confirmedByPlaylist) {
@@ -281,7 +345,10 @@ internal object HlsMidroll {
                 group.segments.size in 2..12 && durationUs in MIN_AD_US..MAX_AD_US
             }
             if (!inRange) return@mapIndexedNotNull null
-            if (!confirmedByPlaylist && (before.encrypted || after.encrypted || group.segments.any { it.encrypted })) {
+            // Head groups skip only on a strong playlist signal; a weak or
+            // absent signal never eats the programme opening/title segment.
+            if (isHead && !confirmedByPlaylist) return@mapIndexedNotNull null
+            if (!confirmedByPlaylist && (before?.encrypted == true || after.encrypted || group.segments.any { it.encrypted })) {
                 return@mapIndexedNotNull null
             }
             MidrollCandidate(group.startUs, group.endUs, before, group.segments, after, confirmedByPlaylist)
@@ -296,7 +363,11 @@ internal object HlsMidroll {
             if (kept.any { candidate.startUs < it.endUs && it.startUs < candidate.endUs }) continue
             kept += candidate
         }
-        return kept
+        val weak = kept.filter { !it.confirmedByPlaylist }
+        if (weak.size <= MAX_WEAK_PROBE_CANDIDATES) return kept
+        val sampled = (0 until MAX_WEAK_PROBE_CANDIDATES)
+            .map { weak[it * (weak.size - 1) / (MAX_WEAK_PROBE_CANDIDATES - 1)] }.toSet()
+        return kept.filter { it.confirmedByPlaylist || it in sampled }
     }
 
     private fun String.isEabn(): Boolean =

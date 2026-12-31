@@ -42,6 +42,12 @@ data class AppSettings(
     val checkUpdatesOnStartup: Boolean = true,
     val playbackAgentAutoSwitchEnabled: Boolean = true,
     val experimentalAdSkipEnabled: Boolean = true,
+    /** Opaque black bar over the top of the video, hiding burned-in marquee ads. Off by default. */
+    val topAdMaskMode: TopAdMaskMode = TopAdMaskMode.Off,
+    val topAdMaskHeightPercent: Int = DEFAULT_TOP_AD_MASK_HEIGHT_PERCENT,
+    /** Manual bottom mask (smart mode detects the bottom strip automatically). */
+    val bottomAdMaskEnabled: Boolean = false,
+    val bottomAdMaskHeightPercent: Int = DEFAULT_TOP_AD_MASK_HEIGHT_PERCENT,
     val videoDecoderMode: VideoDecoderMode = VideoDecoderMode.Auto,
     val mp2AudioEnabled: Boolean = true,
     val showPlaybackClock: Boolean = true,
@@ -246,3 +252,4 @@ object AiProviders {
 
     fun find(id: String): AiProvider = all.firstOrNull { it.id == id } ?: default
 }
+

@@ -20,6 +20,9 @@ import com.tvbox.app.domain.VideoScaleMode
 import com.tvbox.app.domain.MAX_INTRO_SKIP_SECONDS
 import com.tvbox.app.domain.MAX_OUTRO_SKIP_SECONDS
 import com.tvbox.app.domain.normalizedSkipOverrides
+import com.tvbox.app.domain.normalizedTopAdMaskHeightPercent
+import com.tvbox.app.domain.DEFAULT_TOP_AD_MASK_HEIGHT_PERCENT
+import com.tvbox.app.domain.TopAdMaskMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -61,6 +64,17 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             checkUpdatesOnStartup = prefs.getBoolean(KEY_CHECK_UPDATES_ON_STARTUP, true),
             playbackAgentAutoSwitchEnabled = prefs.getBoolean(KEY_PLAYBACK_AGENT_AUTO_SWITCH, true),
             experimentalAdSkipEnabled = prefs.getBoolean(KEY_EXPERIMENTAL_AD_SKIP, true),
+            topAdMaskMode = TopAdMaskMode.fromStorageKey(
+                prefs.getString(KEY_TOP_AD_MASK_MODE, null),
+                legacyEnabled = prefs.getBoolean(KEY_TOP_AD_MASK_ENABLED, false),
+            ),
+            topAdMaskHeightPercent = normalizedTopAdMaskHeightPercent(
+                prefs.getInt(KEY_TOP_AD_MASK_HEIGHT_PERCENT, DEFAULT_TOP_AD_MASK_HEIGHT_PERCENT),
+            ),
+            bottomAdMaskEnabled = prefs.getBoolean(KEY_BOTTOM_AD_MASK_ENABLED, false),
+            bottomAdMaskHeightPercent = normalizedTopAdMaskHeightPercent(
+                prefs.getInt(KEY_BOTTOM_AD_MASK_HEIGHT_PERCENT, DEFAULT_TOP_AD_MASK_HEIGHT_PERCENT),
+            ),
             mp2AudioEnabled = prefs.getBoolean(KEY_MP2_AUDIO_ENABLED, true),
             showPlaybackClock = prefs.getBoolean(KEY_SHOW_PLAYBACK_CLOCK, true),
             showPlaybackProgressLine = prefs.getBoolean(KEY_SHOW_PLAYBACK_PROGRESS_LINE, true),
@@ -108,6 +122,10 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
             .putBoolean(KEY_PLAYBACK_AGENT_AUTO_SWITCH, settings.playbackAgentAutoSwitchEnabled)
             .putString(KEY_PLAYBACK_BUFFER_SETTINGS, json.encodeToString(settings.playbackBufferSettings.normalized()))
             .putBoolean(KEY_EXPERIMENTAL_AD_SKIP, settings.experimentalAdSkipEnabled)
+            .putString(KEY_TOP_AD_MASK_MODE, settings.topAdMaskMode.storageKey)
+            .putInt(KEY_TOP_AD_MASK_HEIGHT_PERCENT, normalizedTopAdMaskHeightPercent(settings.topAdMaskHeightPercent))
+            .putBoolean(KEY_BOTTOM_AD_MASK_ENABLED, settings.bottomAdMaskEnabled)
+            .putInt(KEY_BOTTOM_AD_MASK_HEIGHT_PERCENT, normalizedTopAdMaskHeightPercent(settings.bottomAdMaskHeightPercent))
             .putBoolean(KEY_MP2_AUDIO_ENABLED, settings.mp2AudioEnabled)
             .putBoolean(KEY_SHOW_PLAYBACK_CLOCK, settings.showPlaybackClock)
             .putBoolean(KEY_SHOW_PLAYBACK_PROGRESS_LINE, settings.showPlaybackProgressLine)
@@ -187,6 +205,11 @@ class SharedAppSettingsRepository(context: Context) : AppSettingsRepository {
         const val KEY_PLAYBACK_AGENT_AUTO_SWITCH = "playback_agent_auto_switch"
         const val KEY_PLAYBACK_BUFFER_SETTINGS = "playback_buffer_settings"
         const val KEY_EXPERIMENTAL_AD_SKIP = "experimental_ad_skip"
+        const val KEY_TOP_AD_MASK_ENABLED = "top_ad_mask_enabled"
+        const val KEY_TOP_AD_MASK_MODE = "top_ad_mask_mode"
+        const val KEY_TOP_AD_MASK_HEIGHT_PERCENT = "top_ad_mask_height_percent"
+        const val KEY_BOTTOM_AD_MASK_ENABLED = "bottom_ad_mask_enabled"
+        const val KEY_BOTTOM_AD_MASK_HEIGHT_PERCENT = "bottom_ad_mask_height_percent"
         const val KEY_MP2_AUDIO_ENABLED = "mp2_audio_enabled"
         const val KEY_SHOW_PLAYBACK_CLOCK = "show_playback_clock"
         const val KEY_SHOW_PLAYBACK_PROGRESS_LINE = "show_playback_progress_line"
