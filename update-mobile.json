@@ -1,11 +1,11 @@
 {
-  "versionCode": 10005,
-  "versionName": "1.0.5",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.5/TVBox-Mobile-v1.0.5.apk",
-  "apkSha256": "45ad7718a826f0c1844da00356812cdb6b244a313fbecef5f340fcf9d342cfa6",
+  "versionCode": 10006,
+  "versionName": "1.0.6",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.6/TVBox-Mobile-v1.0.6.apk",
+  "apkSha256": "e5a248e61ad3ae71cdd4acf775643e493581e7d2b93a250aff69c45af1e09ce4",
   "apkSize": 6035928,
   "force": false,
   "changelog": [
-    "修复旧版不自动提示新版本，回到前台自动复查更新。"
+    "修复 TV 端设置页左键回不到分类栏，左右键切换区域与底部提示一致。"
   ]
 }
