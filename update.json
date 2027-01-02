@@ -1,11 +1,11 @@
 {
-  "versionCode": 10519,
-  "versionName": "1.5.19",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.19/TVBox-v1.5.19.apk",
-  "apkSha256": "08a05604320b4fa8b50be6debe31e9f1623b2808c8310f74c6e351aa7b6bbf75",
+  "versionCode": 10520,
+  "versionName": "1.5.20",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.20/TVBox-v1.5.20.apk",
+  "apkSha256": "91d7def61e09c13837def6568fefdf111520c1917b2dda09a52cf767ac2bb9ee",
   "apkSize": 26843675,
   "force": false,
   "changelog": [
-    "去广告识别再加强，规范化拼接广告与 fMP4 流识别改进。"
+    "去广告识别再加强，高码率流广告证据采集更完整。"
   ]
 }
