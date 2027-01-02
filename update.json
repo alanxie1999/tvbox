@@ -1,11 +1,11 @@
 {
-  "versionCode": 10518,
-  "versionName": "1.5.18",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.18/TVBox-v1.5.18.apk",
-  "apkSha256": "2b55f73a918790c8a1be864091f75b972407fbb51b979f1923d17fe034023d4b",
-  "apkSize": 26827291,
+  "versionCode": 10519,
+  "versionName": "1.5.19",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/v1.5.19/TVBox-v1.5.19.apk",
+  "apkSha256": "08a05604320b4fa8b50be6debe31e9f1623b2808c8310f74c6e351aa7b6bbf75",
+  "apkSize": 26843675,
   "force": false,
   "changelog": [
-    "设置入口文案调整：「播放」与「高级播放设置」统一改名为「播放高级设置」，功能不变。"
+    "去广告识别再加强，规范化拼接广告与 fMP4 流识别改进。"
   ]
 }

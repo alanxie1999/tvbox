@@ -1,11 +1,11 @@
 {
-  "versionCode": 10009,
-  "versionName": "1.0.9",
-  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.9/TVBox-Mobile-v1.0.9.apk",
-  "apkSha256": "98dc50591b5261032433da1735d69cdbb73d41ffc3aab9f0a9f82af3e474d3c6",
-  "apkSize": 26827287,
+  "versionCode": 10010,
+  "versionName": "1.0.10",
+  "apkUrl": "https://github.com/alanxie1999/tvbox/releases/download/mobile-v1.0.10/TVBox-Mobile-v1.0.10.apk",
+  "apkSha256": "751bcf08c742976cfbbd194c05a9c23085402cd235974d88ff48922f8b118a39",
+  "apkSize": 26843675,
   "force": false,
   "changelog": [
-    "设置入口文案调整：「播放」与「高级播放设置」统一改名为「播放高级设置」，功能不变。"
+    "去广告识别再加强，规范化拼接广告与 fMP4 流识别改进。"
   ]
 }
