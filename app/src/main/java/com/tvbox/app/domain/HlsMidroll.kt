@@ -492,9 +492,25 @@ internal object TsVideoHeader {
                 if (count <= 0) return read(prefix.toByteArray())
                 prefix.write(buffer, 0, count)
             }
-            read(prefix.toByteArray())?.let { return it }
+            val header = read(prefix.toByteArray()) ?: continue
+            // SPS/PPS alone is not enough to stop: PAT/PMT repeat roughly
+            // every 100 ms of stream time and audio PES packets interleave
+            // with video by timestamp, so on a high-bitrate segment the
+            // first audio PES (or even the tables) can sit past 48 KB,
+            // behind a large keyframe PES. Returning early there silently
+            // starves the PMT+AAC confirmation signal of its audio half.
+            // Keep reading within the same prefix budget until the
+            // evidence is complete; a PMT without an ADTS AAC track
+            // (stream type 15) can never complete it, so stop at once.
+            if (header.evidenceComplete() || limit == MAX_PREFIX_BYTES) return header
         }
         return null
+    }
+
+    private fun HlsVideoHeader.evidenceComplete(): Boolean {
+        if (trackTable.isEmpty()) return false
+        val hasAdtsAac = trackTable.split(',').any { it.startsWith("15:") }
+        return !hasAdtsAac || audioConfig != null
     }
 
     fun read(bytes: ByteArray): HlsVideoHeader? {

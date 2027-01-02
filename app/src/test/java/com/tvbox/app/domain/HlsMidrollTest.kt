@@ -503,6 +503,66 @@ class HlsMidrollTest {
         assertEquals("1/3/2", header?.audioConfig)
     }
 
+    @Test fun probeKeepsReadingPast48kUntilAacEvidenceArrives() {
+        // Packet order on a high-bitrate segment: PAT/PMT, then a large
+        // keyframe PES, and the first audio PES only past the 48 KB
+        // prefix. Stopping at SPS/PPS would starve PMT+AAC of its audio
+        // half, so readFrom must keep reading within its budget. A PMT
+        // with no ADTS AAC track can never complete the evidence and
+        // must stop at 48 KB instead of draining the whole budget.
+        fun packet(pid: Int, payload: ByteArray, pusi: Boolean = true): ByteArray {
+            val bytes = ByteArray(188) { 0xff.toByte() }
+            bytes[0] = 0x47
+            bytes[1] = ((if (pusi) 0x40 else 0) or (pid shr 8)).toByte()
+            bytes[2] = (pid and 0xff).toByte()
+            bytes[3] = 0x10
+            payload.copyInto(bytes, 4)
+            return bytes
+        }
+        val pat = packet(0, byteArrayOf(0, 0, 0xb0.toByte(), 13, 0, 1, 0xc1.toByte(), 0, 0,
+            0, 1, 0xf0.toByte(), 0, 0, 0, 0, 0))
+        fun pmt(audioType: Int) = packet(0x1000, byteArrayOf(0, 2, 0xb0.toByte(), 23, 0, 1,
+            0xc1.toByte(), 0, 0, 0xe1.toByte(), 0, 0xf0.toByte(), 0,
+            27, 0xe1.toByte(), 0, 0xf0.toByte(), 0,
+            audioType.toByte(), 0xe1.toByte(), 1, 0xf0.toByte(), 0, 0, 0, 0, 0))
+        val video = packet(0x100, byteArrayOf(
+            0, 0, 1, 0xe0.toByte(), 0, 0, 0x80.toByte(), 0x80.toByte(), 5,
+            0x21, 0x00, 0x09, 0x10, 0xa1.toByte(),
+            0, 0, 0, 1, 0x67, 0x12, 0x34, 0, 0, 0, 1, 0x68, 0x23, 0x45, 0, 0, 1, 0x65, 0x11))
+        val audio = packet(0x101, byteArrayOf(0, 0, 1, 0xc0.toByte(), 0, 0, 0x80.toByte(),
+            0x80.toByte(), 5, 0x21, 0, 9, 0x10, 0xa1.toByte(),
+            0xff.toByte(), 0xf1.toByte(), 0x4c, 0x80.toByte(), 0x02, 0xdf.toByte(), 0xfc.toByte()))
+        val nullPacket = packet(0x1fff, ByteArray(0), pusi = false)
+        fun assemble(vararg parts: ByteArray): ByteArray =
+            parts.fold(ByteArray(0)) { acc, part -> acc + part }
+
+        // Audio PES starts after 283 packets (> 48 KB of keyframe/nulls).
+        val lateAudio = assemble(pat, pmt(15), video,
+            *Array(280) { nullPacket }, audio)
+        assertNull(TsVideoHeader.read(lateAudio.copyOf(48 * 1_024))?.audioConfig)
+        val header = TsVideoHeader.readFrom(ByteArrayInputStream(lateAudio))
+        assertNotNull(header)
+        assertEquals("15:257,27:256", header?.trackTable)
+        assertEquals("1/3/2", header?.audioConfig)
+
+        // AC-3 audio (stream type 6): no ADTS evidence exists, so the
+        // probe stops at the first prefix instead of reading on.
+        class CountingStream(bytes: ByteArray) : ByteArrayInputStream(bytes) {
+            var consumed = 0
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                val count = super.read(b, off, len)
+                if (count > 0) consumed += count
+                return count
+            }
+        }
+        val stream = CountingStream(assemble(pat, pmt(6), video, *Array(600) { nullPacket }))
+        val ac3Header = TsVideoHeader.readFrom(stream)
+        assertNotNull(ac3Header)
+        assertEquals("27:256,6:257", ac3Header?.trackTable)
+        assertNull(ac3Header?.audioConfig)
+        assertTrue(stream.consumed <= 48 * 1_024)
+    }
+
     @Test fun fmp4MapThreeWayComparisonConfirms() {
         fun fmp4(map: String, stem: String, count: Int) =
             "#EXT-X-MAP:URI=\"$map\"\n" + (0 until count).joinToString("\n") { "#EXTINF:4,\n$stem$it.m4s" }
