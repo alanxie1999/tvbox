@@ -433,6 +433,109 @@ class HlsMidrollTest {
         assertEquals(1, HlsMidroll.candidates(base, single).size)
     }
 
+    @Test fun pmtAndAacBothDifferingConfirmsNormalizedGroup() {
+        // Same directory, same SPS, PTS continuous: only PMT+AAC can tell.
+        val candidate = HlsMidroll.candidates(base, vod(parts("before", 2), parts("break", 2), parts("after", 2))).single()
+        fun header(pts: Long, tracks: String, audio: String?) =
+            HlsVideoHeader(pts, "main", "p", tracks, audio)
+        val programmeTracks = "27:256,15:257"
+        val adTracks = "27:257,15:258"
+        val headers = mapOf(
+            "before1.ts" to header(9_000_000L, programmeTracks, "1/4/2"), // 44.1k? sf4=44100
+            "break0.ts" to header(9_360_000L, adTracks, "1/3/2"),
+            "break1.ts" to header(9_720_000L, adTracks, "1/3/2"),
+            "after0.ts" to header(9_360_000L, programmeTracks, "1/4/2"),
+        )
+        assertTrue(candidate.confirmsWith { headers[it.uri.path.substringAfterLast('/')] })
+        // Single signal only (legitimate recap / encoder restart changing
+        // just the track table, or just the audio config) never confirms.
+        val pmtOnly = headers + mapOf(
+            "break0.ts" to header(9_360_000L, adTracks, "1/4/2"),
+            "break1.ts" to header(9_720_000L, adTracks, "1/4/2"),
+        )
+        assertFalse(candidate.confirmsWith { pmtOnly[it.uri.path.substringAfterLast('/')] })
+        val aacOnly = headers + mapOf(
+            "break0.ts" to header(9_360_000L, programmeTracks, "1/3/2"),
+            "break1.ts" to header(9_720_000L, programmeTracks, "1/3/2"),
+        )
+        assertFalse(candidate.confirmsWith { aacOnly[it.uri.path.substringAfterLast('/')] })
+        // Programme before/after disagree: no three-way agreement, no skip.
+        val programmeChanged = headers + ("after0.ts" to header(9_360_000L, adTracks, "1/3/2"))
+        assertFalse(candidate.confirmsWith { programmeChanged[it.uri.path.substringAfterLast('/')] })
+        // Mixed candidate group is not one inserted clip.
+        val mixed = headers + ("break1.ts" to header(9_720_000L, programmeTracks, "1/4/2"))
+        assertFalse(candidate.confirmsWith { mixed[it.uri.path.substringAfterLast('/')] })
+    }
+
+    @Test fun parsesPatPmtAndAdtsFromTransportStream() {
+        // PAT (PMT pid 0x1000) + PMT (video 27:0x100, audio 15:0x101)
+        // + audio PES with ADTS + video PES with SPS/PPS.
+        val bytes = ByteArray(188 * 4) { 0xff.toByte() }
+        fun packet(index: Int, pid: Int, payload: ByteArray) {
+            val i = index * 188
+            bytes[i] = 0x47
+            bytes[i + 1] = (0x40 or (pid shr 8)).toByte()
+            bytes[i + 2] = (pid and 0xff).toByte()
+            bytes[i + 3] = 0x10
+            payload.copyInto(bytes, i + 4)
+        }
+        // PAT: pointer 0, table 0, section len 13, tsid 1, ver, sec 0, last 0,
+        // program 1 -> pid 0x1000, CRC placeholder.
+        packet(0, 0, byteArrayOf(0, 0, 0xb0.toByte(), 13, 0, 1, 0xc1.toByte(), 0, 0,
+            0, 1, 0xf0.toByte(), 0, 0, 0, 0, 0))
+        // PMT: pointer 0, table 2, section len 23, program 1, ver, sec, last,
+        // PCR pid 0x100, program info len 0, [27,0x100,0][15,0x101,0], CRC.
+        packet(1, 0x1000, byteArrayOf(0, 2, 0xb0.toByte(), 23, 0, 1, 0xc1.toByte(), 0, 0,
+            0xe1.toByte(), 0, 0xf0.toByte(), 0,
+            27, 0xe1.toByte(), 0, 0xf0.toByte(), 0,
+            15, 0xe1.toByte(), 1, 0xf0.toByte(), 0, 0, 0, 0, 0))
+        // Audio PES stream 0xc0, header len 5, ADTS: profile1 sf3(48k) ch2.
+        packet(2, 0x101, byteArrayOf(0, 0, 1, 0xc0.toByte(), 0, 0, 0x80.toByte(), 0x80.toByte(), 5,
+            0x21, 0, 9, 0x10, 0xa1.toByte(),
+            0xff.toByte(), 0xf1.toByte(), 0x4c, 0x80.toByte(), 0x02, 0xdf.toByte(), 0xfc.toByte()))
+        packet(3, 0x100, byteArrayOf(
+            0, 0, 1, 0xe0.toByte(), 0, 0, 0x80.toByte(), 0x80.toByte(), 5,
+            0x21, 0x00, 0x09, 0x10, 0xa1.toByte(),
+            0, 0, 0, 1, 0x67, 0x12, 0x34, 0, 0, 0, 1, 0x68, 0x23, 0x45, 0, 0, 1, 0x65, 0x11))
+        val header = TsVideoHeader.read(bytes)
+        assertNotNull(header)
+        assertEquals("15:257,27:256", header?.trackTable)
+        assertEquals("1/3/2", header?.audioConfig)
+    }
+
+    @Test fun fmp4MapThreeWayComparisonConfirms() {
+        fun fmp4(map: String, stem: String, count: Int) =
+            "#EXT-X-MAP:URI=\"$map\"\n" + (0 until count).joinToString("\n") { "#EXTINF:4,\n$stem$it.m4s" }
+        val playlist = vod(fmp4("init.mp4", "main", 2), fmp4("ad-init.mp4", "clip", 3), fmp4("init.mp4", "finish", 2))
+        val candidate = HlsMidroll.candidates(base, playlist).single()
+        assertTrue(candidate.confirmedByPlaylist)
+        assertEquals(8_000L, candidate.startMs)
+        // Same MAP throughout: no MAP confirmation (weak probe candidate only).
+        val sameMap = vod(fmp4("init.mp4", "main", 2), fmp4("init.mp4", "clip", 3), fmp4("init.mp4", "finish", 2))
+        assertTrue(HlsMidroll.candidates(base, sameMap).none { it.confirmedByPlaylist })
+        // MAP differing only by signed query token is the same init segment.
+        val queryOnly = vod(
+            fmp4("init.mp4?token=a", "main", 2),
+            fmp4("init.mp4?token=b", "clip", 3),
+            fmp4("init.mp4?token=c", "finish", 2),
+        )
+        assertTrue(HlsMidroll.candidates(base, queryOnly).none { it.confirmedByPlaylist })
+        // Playlist-level signals still work on fMP4 (explicit marker).
+        val marked = "#EXTM3U\n" + fmp4("init.mp4", "main", 2) +
+            "\n#EXT-X-CUE-OUT:12\n" + fmp4("init.mp4", "clip", 3) +
+            "\n#EXT-X-CUE-IN\n" + fmp4("init.mp4", "finish", 2) + "\n#EXT-X-ENDLIST\n"
+        assertTrue(HlsMidroll.candidates(base, marked).single().confirmedByPlaylist)
+    }
+
+    @Test fun fmp4WithSeparateAudioRenditionIsGatedOff() {
+        fun fmp4(map: String, stem: String, count: Int) =
+            "#EXT-X-MAP:URI=\"$map\"\n" + (0 until count).joinToString("\n") { "#EXTINF:4,\n$stem$it.m4s" }
+        val playlist = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"audio\",URI=\"audio.m3u8\"\n" +
+            listOf(fmp4("init.mp4", "main", 2), fmp4("ad-init.mp4", "clip", 3), fmp4("init.mp4", "finish", 2))
+                .joinToString("\n#EXT-X-DISCONTINUITY\n") + "\n#EXT-X-ENDLIST\n"
+        assertTrue(HlsMidroll.candidates(base, playlist).isEmpty())
+    }
+
     private fun parts(stem: String, count: Int): String =
         (0 until count).joinToString("\n") { "#EXTINF:4,\n$stem$it.ts" }
 

@@ -12,6 +12,8 @@ internal data class MidrollSegment(
     val durationUs: Long,
     val encrypted: Boolean,
     val keyMethod: String? = null,
+    /** EXT-X-MAP init segment (query stripped) for fMP4; null for TS. */
+    val initMap: String? = null,
 ) {
     /** Encryption category for mismatch checks; KEY URI rotation keeps it. */
     val encryptionCategory: String get() = if (encrypted) keyMethod ?: "ENCRYPTED" else "NONE"
@@ -43,7 +45,18 @@ internal data class MidrollCandidate(
         // content if either its encoding differs or its PTS restarts near zero.
         val differentEncoding = !first.sameEncoding(beforeHeader)
         val ptsReset = firstPts <= 900_000 && beforeHeader.pts90k - firstPts >= 900_000
-        if (!differentEncoding && !ptsReset) return false
+        // PMT track table + AAC config three-way comparison: the candidate
+        // differs from the programme on BOTH signals while the programme
+        // before/after agrees on both. Either signal alone never confirms
+        // (a legitimate recap/encoder restart often changes only one).
+        val trackTableMismatch = beforeHeader.trackTable.isNotEmpty() &&
+            beforeHeader.trackTable == afterHeader.trackTable &&
+            first.trackTable.isNotEmpty() && first.trackTable != beforeHeader.trackTable
+        val audioMismatch = beforeHeader.audioConfig != null &&
+            beforeHeader.audioConfig == afterHeader.audioConfig &&
+            first.audioConfig != null && first.audioConfig != beforeHeader.audioConfig
+        val pmtAudioMismatch = trackTableMismatch && audioMismatch
+        if (!differentEncoding && !ptsReset && !pmtAudioMismatch) return false
         var previous = first
         for ((index, segment) in segments.withIndex()) {
             if (index == 0) continue
@@ -51,6 +64,11 @@ internal data class MidrollCandidate(
             if (!current.sameEncoding(first) || !previous.follows(current, segments[index - 1].durationUs)) {
                 return false
             }
+            // A group confirmed only by PMT+AAC must be internally uniform;
+            // a mixed group is programme material, not one inserted clip.
+            if (pmtAudioMismatch && !differentEncoding && !ptsReset &&
+                (current.trackTable != first.trackTable || current.audioConfig != first.audioConfig)
+            ) return false
             previous = current
         }
         return true
@@ -102,9 +120,18 @@ internal object HlsMidroll {
             return emptyList()
         }
         if (lines.any {
-                it.startsWith("#EXT-X-STREAM-INF:") || it.startsWith("#EXT-X-MAP:") ||
+                it.startsWith("#EXT-X-STREAM-INF:") ||
                     it.startsWith("#EXT-X-BYTERANGE:") || it.startsWith("#EXT-X-GAP") ||
                     it.startsWith("#EXT-X-SKIP:") || it.startsWith("#EXT-X-PART:")
+            }) return emptyList()
+        // fMP4 (EXT-X-MAP) no longer bails the whole playlist: playlist-level
+        // signals work as usual and MAP comparison confirms. But with a
+        // separate audio rendition, deleting segments from the video list
+        // alone would desync audio, so fMP4 skipping stays gated off there.
+        // (The player layer already only observes single-rendition streams.)
+        val hasMap = lines.any { it.startsWith("#EXT-X-MAP:") }
+        if (hasMap && lines.any {
+                it.startsWith("#EXT-X-MEDIA:") && it.contains("TYPE=AUDIO")
             }) return emptyList()
 
         val groups = mutableListOf<Group>()
@@ -115,6 +142,7 @@ internal object HlsMidroll {
         var endUs = 0L
         var segmentDurationUs: Long? = null
         var keyMethod: String? = null
+        var initMap: String? = null
         var marked = false
         var contMarked = false
         var markerBeforeBoundary = false
@@ -182,6 +210,12 @@ internal object HlsMidroll {
                         }
                     }
                 }
+                line.startsWith("#EXT-X-MAP:") -> {
+                    val mapUri = line.attribute("URI")
+                    initMap = mapUri?.let {
+                        runCatching { base.resolve(it).withoutQuery() }.getOrNull()
+                    }
+                }
                 line.startsWith("#EXT-X-KEY:") -> {
                     keyMethod = methodPattern.find(line.substringAfter(':'))?.groupValues?.get(1)
                         ?.trim()?.uppercase()
@@ -195,7 +229,7 @@ internal object HlsMidroll {
                     val durationUs = segmentDurationUs ?: return emptyList()
                     val uri = runCatching { base.resolve(line) }.getOrNull() ?: return emptyList()
                     if (uri.scheme?.lowercase() !in setOf("http", "https") || uri.host == null) return emptyList()
-                    val segment = MidrollSegment(uri, durationUs, keyMethod != null && keyMethod != "NONE", keyMethod)
+                    val segment = MidrollSegment(uri, durationUs, keyMethod != null && keyMethod != "NONE", keyMethod, initMap)
                     segments += segment
                     allSegments += segment
                     segmentStartUs += endUs
@@ -334,8 +368,34 @@ internal object HlsMidroll {
                 groupCategories.single() != after.encryptionCategory &&
                     laterGroupsWithAfterCategory >= 2
             }
+            // fMP4 MAP three-way comparison (query stripped): the group's
+            // init segment differs from the programme on both sides while
+            // the programme agrees with itself. Guards mirror directory
+            // separation: never the programme's own (head/tail) MAP, never
+            // a programme chunk sandwiched between repeated insertions.
+            // Head groups need at least two later groups sharing the
+            // following programme MAP.
+            val groupMaps = group.segments.map { it.initMap }.toSet()
+            val programmeMaps = setOfNotNull(
+                groups.first().segments.first().initMap,
+                groups.last().segments.last().initMap,
+            )
+            val mapMismatch = if (groupMaps.size != 1 || groupMaps.single() == null ||
+                neighboursRepeated || groupMaps.single() in programmeMaps
+            ) {
+                false
+            } else if (before != null) {
+                before.initMap != null && before.initMap == after.initMap &&
+                    groupMaps.single() != before.initMap
+            } else {
+                val laterWithAfterMap = groups.drop(1).count { later ->
+                    after.initMap != null && later.segments.all { it.initMap == after.initMap }
+                }
+                after.initMap != null && groupMaps.single() != after.initMap &&
+                    laterWithAfterMap >= 2
+            }
             val confirmedByPlaylist = repeatedGroup || separateDirectory || group.explicitlyMarked ||
-                group.contMarked || encryptionMismatch ||
+                group.contMarked || encryptionMismatch || mapMismatch ||
                 (group.segments.none { it.encrypted } && group.segments.clipFingerprint() in verifiedClips)
             val durationUs = group.endUs - group.startUs
             val inRange = if (confirmedByPlaylist) {
@@ -404,7 +464,15 @@ internal object HlsMidroll {
     }
 }
 
-internal data class HlsVideoHeader(val pts90k: Long, val sps: String, val pps: String) {
+internal data class HlsVideoHeader(
+    val pts90k: Long,
+    val sps: String,
+    val pps: String,
+    /** PMT track table "streamType:pid,..." sorted; empty when unread. */
+    val trackTable: String = "",
+    /** AAC ADTS config "profile/sampleRateIndex/channels"; null when unread. */
+    val audioConfig: String? = null,
+) {
     fun sameEncoding(other: HlsVideoHeader): Boolean = sps == other.sps && pps == other.pps
 
     fun follows(next: HlsVideoHeader, durationUs: Long): Boolean =
@@ -437,6 +505,9 @@ internal object TsVideoHeader {
         val video = ByteArrayOutputStream()
         var videoPid = -1
         var pts = 0L
+        var pmtPid = -1
+        var trackTable = ""
+        var audioConfig: String? = null
         for (packet in start..bytes.size - PACKET_SIZE step PACKET_SIZE) {
             val limit = packet + PACKET_SIZE
             if (bytes[packet].u() != 0x47) return null
@@ -448,6 +519,17 @@ internal object TsVideoHeader {
             if (payload >= limit) continue
             val pid = ((bytes[packet + 1].u() and 31) shl 8) or bytes[packet + 2].u()
             val beginsPes = bytes[packet + 1].u() and 0x40 != 0
+            // PAT/PMT/AAC evidence for the PMT+AAC confirmation signal.
+            if (beginsPes && pid == 0 && pmtPid == -1) {
+                pmtPid = parsePat(bytes, payload, limit)
+            } else if (beginsPes && pid == pmtPid && trackTable.isEmpty()) {
+                trackTable = parsePmt(bytes, payload, limit)
+            } else if (beginsPes && audioConfig == null && payload + 9 <= limit &&
+                startsNal(bytes, payload) && bytes[payload + 3].u() in 0xc0..0xdf
+            ) {
+                val pesPayload = payload + 9 + bytes[payload + 8].u()
+                if (pesPayload < limit) audioConfig = parseAdts(bytes, pesPayload, limit)
+            }
             if (videoPid == -1) {
                 if (!beginsPes || payload + 14 > limit || !startsNal(bytes, payload) ||
                     bytes[payload + 3].u() !in 0xe0..0xef || bytes[payload + 7].u() and 0x80 == 0
@@ -479,9 +561,59 @@ internal object TsVideoHeader {
                     7 -> if (end > previous) sps = String(nals, previous, end - previous, Charsets.ISO_8859_1)
                     8 -> if (end > previous) pps = String(nals, previous, end - previous, Charsets.ISO_8859_1)
                 }
-                if (sps != null && pps != null) return HlsVideoHeader(pts, sps, pps)
+                if (sps != null && pps != null) return HlsVideoHeader(pts, sps, pps, trackTable, audioConfig)
             }
             previous = pos + 3
+        }
+        return null
+    }
+
+    /** PAT: first programme's PMT PID, or -1. */
+    private fun parsePat(bytes: ByteArray, payload: Int, limit: Int): Int {
+        var pos = payload + 1 + bytes[payload].u() // pointer_field
+        if (pos + 8 > limit || bytes[pos].u() != 0) return -1
+        val sectionLength = ((bytes[pos + 1].u() and 0x0f) shl 8) or bytes[pos + 2].u()
+        val end = minOf(limit, pos + 3 + sectionLength - 4)
+        pos += 8
+        while (pos + 4 <= end) {
+            val program = (bytes[pos].u() shl 8) or bytes[pos + 1].u()
+            val pid = ((bytes[pos + 2].u() and 0x1f) shl 8) or bytes[pos + 3].u()
+            if (program != 0) return pid
+            pos += 4
+        }
+        return -1
+    }
+
+    /** PMT: canonical "streamType:pid" list sorted, or "" when unreadable. */
+    private fun parsePmt(bytes: ByteArray, payload: Int, limit: Int): String {
+        var pos = payload + 1 + bytes[payload].u()
+        if (pos + 12 > limit || bytes[pos].u() != 2) return ""
+        val sectionLength = ((bytes[pos + 1].u() and 0x0f) shl 8) or bytes[pos + 2].u()
+        val end = minOf(limit, pos + 3 + sectionLength - 4)
+        val programInfoLength = ((bytes[pos + 10].u() and 0x0f) shl 8) or bytes[pos + 11].u()
+        pos += 12 + programInfoLength
+        val tracks = mutableListOf<String>()
+        while (pos + 5 <= end) {
+            val streamType = bytes[pos].u()
+            val pid = ((bytes[pos + 1].u() and 0x1f) shl 8) or bytes[pos + 2].u()
+            val esInfoLength = ((bytes[pos + 3].u() and 0x0f) shl 8) or bytes[pos + 4].u()
+            tracks += "$streamType:$pid"
+            pos += 5 + esInfoLength
+        }
+        return tracks.sorted().joinToString(",")
+    }
+
+    /** First ADTS header in an audio PES payload: "profile/sfIndex/channels". */
+    private fun parseAdts(bytes: ByteArray, from: Int, limit: Int): String? {
+        for (i in from until limit - 6) {
+            if (bytes[i].u() != 0xff || bytes[i + 1].u() and 0xf6 != 0xf0) continue
+            val profile = bytes[i + 2].u() shr 6
+            val sfIndex = (bytes[i + 2].u() shr 2) and 0x0f
+            val channels = ((bytes[i + 2].u() and 1) shl 2) or (bytes[i + 3].u() shr 6)
+            val frameLength = ((bytes[i + 3].u() and 3) shl 11) or
+                (bytes[i + 4].u() shl 3) or (bytes[i + 5].u() shr 5)
+            if (sfIndex > 12 || channels == 0 || frameLength < 7) continue
+            return "$profile/$sfIndex/$channels"
         }
         return null
     }
